@@ -87,3 +87,9 @@ function loginSurvivesStorage(logger as Test.Logger) as Boolean {
     return stored.find("refresh") == null && login.clientId.equals("client") && login.profileId.equals("123")
         && login.refreshToken.equals("refresh") && login.accessToken.equals("access") && Tokens.load() == null;
 }
+
+(:test)
+function reminderAcceptsThreeActions(logger as Test.Logger) as Boolean {
+    Reminders.show();
+    return true;
+}

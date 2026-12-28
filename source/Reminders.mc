@@ -64,7 +64,8 @@ module Reminders {
             :data => WaterStore.today(),
             :actions => [
                 { :label => "+250 ml", :data => 250 },
-                { :label => "+500 ml", :data => 500 }
+                { :label => "+500 ml", :data => 500 },
+                { :label => "+750 ml", :data => 750 }
             ] as Array<Notifications.Action>
         });
     }
