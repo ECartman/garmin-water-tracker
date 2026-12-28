@@ -31,9 +31,11 @@ class Login {
 module Tokens {
     const LOGIN = "login";
     const BOX_ID = "boxId";
+    const REJECTED = "loginRejected";
 
     function save(login as Login) as Void {
         Application.Storage.setValue(LOGIN, Vault.toBase64(Vault.seal(Vault.deviceKey(), login.serialize())));
+        Application.Storage.deleteValue(REJECTED);
     }
 
     function load() as Login? {
@@ -49,8 +51,22 @@ module Tokens {
         return Application.Storage.getValue(LOGIN) instanceof String;
     }
 
+    //! True after Garmin refused the login. Only a new login or the user's retry clears it.
+    function rejected() as Boolean {
+        return Application.Storage.getValue(REJECTED) != null;
+    }
+
+    function setRejected() as Void {
+        Application.Storage.setValue(REJECTED, true);
+    }
+
+    function clearRejected() as Void {
+        Application.Storage.deleteValue(REJECTED);
+    }
+
     function forget() as Void {
         Application.Storage.deleteValue(LOGIN);
+        Application.Storage.deleteValue(REJECTED);
     }
 
     function box() as Dictionary {

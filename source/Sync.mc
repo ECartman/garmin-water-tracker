@@ -5,6 +5,19 @@ import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
+module SyncCodes {
+    //! Only Garmin's own "invalid login" answers count. 403 and 429 can be a temporary block,
+    //! 5xx is an outage and negative codes never reached Garmin.
+    function isLoginRejected(refreshCode as Number) as Boolean {
+        return refreshCode == 400 || refreshCode == 401;
+    }
+
+    //! No phone, no internet or no reply in time.
+    function isOffline(code as Number) as Boolean {
+        return code == Communications.NETWORK_REQUEST_TIMED_OUT || (code < 0 && code > -200);
+    }
+}
+
 //! Sends each day's net change to Garmin Connect. Unsent changes stay in storage.
 class Syncer {
     enum State { IDLE, BUSY, WAITING, SIGN_IN }
@@ -16,6 +29,9 @@ class Syncer {
     private const SETTLE_MS = 1000;
 
     var state as State = IDLE;
+    var offline as Boolean = false;
+    //! Set when the user should be told about a refused login.
+    var promptDue as Boolean = false;
     private var _login as Login?;
     private var _refreshed as Boolean = false;
     private var _sends as Number = 0;
@@ -23,7 +39,9 @@ class Syncer {
     private var _settling as Boolean = false;
 
     function initialize() {
-        if (pendingDays().size() > 0 || inFlight() != null) {
+        if (Tokens.paired() && Tokens.rejected()) {
+            state = SIGN_IN;
+        } else if (pendingDays().size() > 0 || inFlight() != null) {
             state = WAITING;
         }
     }
@@ -71,15 +89,26 @@ class Syncer {
         if (state == BUSY || !Tokens.paired()) {
             return;
         }
-        _login = Tokens.load();
-        if (_login == null) {
+        if (Tokens.rejected()) {
             finish(SIGN_IN);
             return;
         }
+        _login = Tokens.load();
+        if (_login == null) {
+            reject();
+            return;
+        }
+        offline = false;
         _refreshed = false;
         _sends = 0;
         state = BUSY;
         next();
+    }
+
+    //! The user asked to try a refused login once more.
+    function retry() as Void {
+        Tokens.clearRejected();
+        start();
     }
 
     function reset() as Void {
@@ -88,6 +117,17 @@ class Syncer {
         Application.Storage.deleteValue(PENDING);
         Application.Storage.deleteValue(IN_FLIGHT);
         finish(IDLE);
+    }
+
+    private function reject() as Void {
+        Tokens.setRejected();
+        promptDue = true;
+        finish(SIGN_IN);
+    }
+
+    private function wait(code as Number) as Void {
+        offline = SyncCodes.isOffline(code);
+        finish(WAITING);
     }
 
     private function finish(result as State) as Void {
@@ -196,9 +236,9 @@ class Syncer {
     private function onFailure(code as Number) as Void {
         System.println("sync code " + code);
         if (code != 401) {
-            finish(WAITING);
+            wait(code);
         } else if (_refreshed) {
-            finish(SIGN_IN);
+            reject();
         } else {
             _refreshed = true;
             var login = _login as Login;
@@ -226,7 +266,11 @@ class Syncer {
             return;
         }
         System.println("refresh code " + code);
-        finish(code == 400 || code == 401 || code == 403 ? SIGN_IN : WAITING);
+        if (SyncCodes.isLoginRejected(code)) {
+            reject();
+        } else {
+            wait(code);
+        }
     }
 }
 

@@ -9,6 +9,9 @@ from urllib.parse import parse_qs
 ACCESS = "A" * 1800
 STATE = {"total": 0.0, "refresh": "R1" + "r" * 900, "access": None, "mode": "ok"}
 
+# Answers of the login server when the access token has ended.
+REFUSALS = {"revoked": 401, "invalid": 400, "blocked": 403, "logindown": 503}
+
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body=None):
@@ -31,6 +34,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/mode/"):
             STATE["mode"] = self.path.split("/")[-1]
+            if STATE["mode"] in REFUSALS:
+                STATE["access"] = None
             return self.reply(200, STATE["mode"])
         if STATE["mode"] == "slow":
             time.sleep(2)
@@ -61,10 +66,11 @@ class Handler(BaseHTTPRequestHandler):
         form = {key: value[0] for key, value in parse_qs(self.body()).items()}
         basic = "Basic " + base64.b64encode(b"TEST_CLIENT:").decode()
         good = (self.headers.get("Authorization") == basic and form.get("refresh_token") == STATE["refresh"]
-                and form.get("grant_type") == "refresh_token" and STATE["mode"] != "revoked")
+                and form.get("grant_type") == "refresh_token" and STATE["mode"] not in REFUSALS)
         if not good:
-            self.note("rejected")
-            return self.reply(401)
+            code = REFUSALS.get(STATE["mode"], 401)
+            self.note(f"refused {code}")
+            return self.reply(code)
         STATE["refresh"] = "R2" + "s" * 900
         STATE["access"] = ACCESS
         self.note("renewed")

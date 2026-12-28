@@ -92,6 +92,31 @@ function loginSurvivesStorage(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function onlyGarminCanRejectLogin(logger as Test.Logger) as Boolean {
+    var temporary = [-1, -2, -104, -300, -400, -1001, 0, 403, 404, 408, 429, 500, 502, 503] as Array<Number>;
+    var refused = [400, 401] as Array<Number>;
+    Application.Storage.clearValues();
+    for (var i = 0; i < temporary.size(); i++) {
+        var sync = new Syncer();
+        sync.onRefreshed(temporary[i], null);
+        Test.assertMessage(sync.state == Syncer.WAITING && !Tokens.rejected() && !sync.promptDue, "code " + temporary[i]);
+    }
+    for (var i = 0; i < refused.size(); i++) {
+        Tokens.save(new Login("client\n123\nrefresh\naccess"));
+        Test.assert(!Tokens.rejected());
+        var sync = new Syncer();
+        sync.onRefreshed(refused[i], null);
+        Test.assertMessage(sync.state == Syncer.SIGN_IN && Tokens.rejected() && sync.promptDue, "code " + refused[i]);
+        // Still refused after the app is closed and opened, without asking Garmin again.
+        sync = new Syncer();
+        sync.start();
+        Test.assert(sync.state == Syncer.SIGN_IN && !sync.promptDue);
+    }
+    Application.Storage.clearValues();
+    return SyncCodes.isOffline(-104) && SyncCodes.isOffline(-300) && !SyncCodes.isOffline(503) && !SyncCodes.isOffline(-400);
+}
+
+(:test)
 function reminderAcceptsThreeActions(logger as Test.Logger) as Boolean {
     Reminders.show();
     return true;

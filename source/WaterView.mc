@@ -87,6 +87,7 @@ class WaterView extends WatchUi.View {
     private const CENTERED = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
     private const SOFT = 0xD5E6F5;
     private var _timer as Timer.Timer = new Timer.Timer();
+    private var _promptTimer as Timer.Timer = new Timer.Timer();
     private var _water as WaterLevel = new WaterLevel();
 
     function initialize() {
@@ -100,6 +101,13 @@ class WaterView extends WatchUi.View {
 
     function onHide() as Void {
         _timer.stop();
+        _promptTimer.stop();
+    }
+
+    function openPrompt() as Void {
+        if (getSyncer().promptDue) {
+            LoginPrompt.open();
+        }
     }
 
     function refresh() as Void {
@@ -130,6 +138,10 @@ class WaterView extends WatchUi.View {
             dc.drawText(x, y, Graphics.FONT_TINY, "+" + Layout.AMOUNTS[i], CENTERED);
         }
         drawTools(dc, total > 0);
+        if (getSyncer().promptDue && !Tokens.needsCode()) {
+            // A new screen cannot be opened while this one is being drawn.
+            _promptTimer.start(method(:openPrompt), 50, false);
+        }
     }
 
     private function drawStatus(dc as Graphics.Dc) as Void {
@@ -142,7 +154,7 @@ class WaterView extends WatchUi.View {
             if (state == Syncer.SIGN_IN) {
                 text = "Sign in again";
             } else if (state == Syncer.WAITING) {
-                text = "Not synced";
+                text = getSyncer().offline ? "No connection" : "Not synced";
             } else {
                 text = state == Syncer.BUSY ? "Syncing" : "Synced";
                 color = SOFT;
@@ -190,6 +202,8 @@ class WaterDelegate extends WatchUi.BehaviorDelegate {
             Settings.open();
         } else if (y < 90 && Tokens.needsCode()) {
             Pairing.open();
+        } else if (y < 90 && getSyncer().state == Syncer.SIGN_IN) {
+            LoginPrompt.open();
         } else if (y < 90) {
             getSyncer().start();
         }

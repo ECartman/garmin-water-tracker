@@ -61,7 +61,7 @@ module Settings {
         addIcon(menu, "Daily goal", label(WaterStore.GOAL, WaterStore.goal()), WaterStore.GOAL, :goal);
         addIcon(menu, "Reminders", reminderSummary(), :reminders, :reminders);
         if (Tokens.paired()) {
-            addIcon(menu, "Garmin sync", "On", :disconnect, :sync);
+            addIcon(menu, "Garmin sync", Tokens.rejected() ? "Login rejected" : "On", :disconnect, :sync);
         } else if (Tokens.needsCode()) {
             addIcon(menu, "Garmin sync", "Enter code", :pair, :sync);
         }
