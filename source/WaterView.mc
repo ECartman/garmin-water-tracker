@@ -78,8 +78,18 @@ class WaterLevel extends WatchUi.Drawable {
     private const FALL_SPEED = 3.8;
     // The stream is cut when this little is left to rise.
     private const LAST_PART = 0.02;
-    private const WAVE_PARTS = 28;
-    private const BAND = 10;
+    // The pictures come from tools/render_water.py: a loop of the moving surface, and the water below it.
+    private const FRAMES = [
+        Rez.Drawables.Surface00, Rez.Drawables.Surface01, Rez.Drawables.Surface02, Rez.Drawables.Surface03,
+        Rez.Drawables.Surface04, Rez.Drawables.Surface05, Rez.Drawables.Surface06, Rez.Drawables.Surface07,
+        Rez.Drawables.Surface08, Rez.Drawables.Surface09, Rez.Drawables.Surface10, Rez.Drawables.Surface11,
+        Rez.Drawables.Surface12, Rez.Drawables.Surface13, Rez.Drawables.Surface14, Rez.Drawables.Surface15
+    ] as Array<ResourceId>;
+    private const FRAMES_PER_SECOND = 13;
+    // Rows of the surface picture above the front water line.
+    private const SURFACE_ROWS = 52;
+    // The stream lands in the middle of the surface, not at its front.
+    private const LANDING = 24;
 
     // Animated by the system only to get a new frame.
     var tick as Float = 0.0;
@@ -92,7 +102,9 @@ class WaterLevel extends WatchUi.Drawable {
     private var _restTop as Float = 1.0;
     private var _target as Float = -1.0;
     private var _energy as Float = 0.0;
-    private var _phase as Float = 0.0;
+    private var _frame as Float = 0.0;
+    private var _pictures as Array<WatchUi.Resource?> = new Array<WatchUi.Resource?>[16];
+    private var _body as WatchUi.Resource?;
     private var _time as Float = 0.0;
     private var _lastFrame as Number = 0;
     private var _running as Boolean = false;
@@ -162,7 +174,10 @@ class WaterLevel extends WatchUi.Drawable {
             streamEnd = least(1.0, streamEnd + FALL_SPEED * seconds);
             streamTop = least(1.0, streamTop + FALL_SPEED * seconds);
         }
-        _phase += 8 * _energy * seconds;
+        _frame += FRAMES_PER_SECOND * _energy * seconds;
+        if (_frame >= 16) {
+            _frame -= 16;
+        }
     }
 
     private function least(a as Float, b as Float) as Float {
@@ -179,64 +194,67 @@ class WaterLevel extends WatchUi.Drawable {
         var full = level >= 1.0;
         var size = dc.getWidth();
         var surface = full ? -20.0 : size * (1.0 - level);
-        if (!full) {
-            drawStream(dc, surface, streamTop, streamEnd);
-            drawStream(dc, surface, _restTop, 1.0);
+        if (level > 0.0) {
+            drawBody(dc, size, surface, full);
         }
-        if (level <= 0.0) {
+        if (full) {
             return;
         }
-        if (!full) {
-            // A second wave behind the first one gives the surface some depth.
-            dc.setFill(Graphics.createColor(150, 70, 155, 215));
-            dc.fillPolygon(wave(size, surface - 5, 2.4, null, surface + 30));
-        }
-        drawBody(dc, size, surface, full);
-        if (_energy > 0.0) {
-            drawBubbles(dc, size, surface);
-        }
-        if (!full) {
-            dc.setFill(Graphics.createColor(120, 165, 220, 250));
-            dc.fillPolygon(wave(size, surface, 0.0, 3, 0.0));
-            if (streamTop < 1.0 && streamEnd >= 1.0) {
-                drawFoam(dc, surface);
+        if (level > 0.0) {
+            dc.drawBitmap(0, surface - SURFACE_ROWS, surfacePicture(_frame.toNumber()));
+            if (_energy > 0.0) {
+                drawBubbles(dc, size, surface);
+                drawRipples(dc, surface);
             }
         }
-    }
-
-    // Light near the surface, dark at the bottom.
-    private function drawBody(dc as Graphics.Dc, size as Number, surface as Float, full as Boolean) as Void {
-        dc.setFill(shade(0.0, full));
-        dc.fillPolygon(wave(size, surface, 0.0, null, surface + 34));
-        var y = surface.toNumber() + 26;
-        while (y < size) {
-            dc.setFill(shade((y - surface) / size, full));
-            dc.fillRectangle(0, y, size, BAND);
-            y += BAND;
+        drawStream(dc, surface, streamTop, streamEnd);
+        drawStream(dc, surface, _restTop, 1.0);
+        if (level > 0.0 && streamTop < 1.0 && streamEnd >= 1.0) {
+            drawFoam(dc, surface - LANDING);
         }
     }
 
-    private function shade(depth as Float, full as Boolean) as Number {
-        var part = least(1.0, depth * 1.3);
-        return full ? Graphics.createColor(255, mix(18, 3, part), mix(124, 52, part), mix(98, 44, part))
-            : Graphics.createColor(255, mix(28, 4, part), mix(112, 34, part), mix(178, 78, part));
+    // Loaded when first needed, so the app opens quickly.
+    private function surfacePicture(index as Number) as Graphics.BitmapType {
+        if (_pictures[index] == null) {
+            _pictures[index] = WatchUi.loadResource(FRAMES[index]);
+        }
+        return _pictures[index] as Graphics.BitmapType;
     }
 
-    private function mix(near as Number, far as Number, part as Float) as Number {
-        return (near + (far - near) * part).toNumber();
+    private function drawBody(dc as Graphics.Dc, size as Number, surface as Float, full as Boolean) as Void {
+        if (_body == null) {
+            _body = WatchUi.loadResource(Rez.Drawables.WaterBody);
+        }
+        dc.drawBitmap(0, surface < -16 ? -26 : surface - 10, _body as Graphics.BitmapType);
+        if (full) {
+            dc.setFill(Graphics.createColor(125, 0, 120, 60));
+            dc.fillRectangle(0, 0, size, size);
+        }
     }
 
     private function drawStream(dc as Graphics.Dc, surface as Float, from as Float, to as Float) as Void {
         if (from >= to) {
             return;
         }
-        var length = surface + 14;
+        var length = surface - (level > 0.0 ? LANDING - 3 : 0);
         dc.setFill(Graphics.createColor(170, 60, 150, 220));
         dc.fillPolygon(stream(from, to, length, -1.0, 1.0));
         dc.setFill(Graphics.createColor(150, 130, 205, 250));
         dc.fillPolygon(stream(from, to, length, -0.55, 0.5));
         dc.setFill(Graphics.createColor(220, 235, 250, 255));
         dc.fillPolygon(stream(from, to, length, -0.45, -0.15));
+    }
+
+    // Rings that spread over the surface; seen from the side they are flat ovals.
+    private function drawRipples(dc as Graphics.Dc, surface as Float) as Void {
+        dc.setPenWidth(2);
+        for (var i = 0; i < 3; i++) {
+            var age = _time * 1.3 + i / 3.0;
+            age -= age.toNumber();
+            dc.setStroke(Graphics.createColor((_energy * 150 * (1 - age)).toNumber(), 215, 240, 255));
+            dc.drawEllipse(STREAM_X, surface - LANDING + 2, 14 + 62 * age, 4 + 15 * age);
+        }
     }
 
     // Falling water gets faster, so the stream becomes thinner on its way down.
@@ -261,7 +279,7 @@ class WaterLevel extends WatchUi.Drawable {
         dc.setFill(Graphics.createColor(120, 215, 240, 255));
         for (var i = 0; i < 5; i++) {
             var wobble = Math.sin(_time * 13 + i * 2.1);
-            dc.fillEllipse(STREAM_X - 24 + i * 12, surface + 2 + 2 * wobble, 11 + 2 * wobble, 5 + wobble);
+            dc.fillEllipse(STREAM_X - 18 + i * 9, surface + 2 + wobble, 9 + 2 * wobble, 4 + wobble);
         }
         // Drops that jump out of the water where the stream lands.
         for (var i = 0; i < 9; i++) {
@@ -288,38 +306,6 @@ class WaterLevel extends WatchUi.Drawable {
             dc.setStroke(Graphics.createColor(alpha, 225, 245, 255));
             dc.drawCircle(x, y, 2 + i % 3);
         }
-    }
-
-    // Two waves of different length look less regular; ripples spread from the stream while it pours.
-    private function waveHeight(x as Number, offset as Float) as Float {
-        var height = 1 + 1.1 * _energy;
-        var y = height * (4.5 * Math.sin(x * 0.026 + _phase + offset) + 2.5 * Math.sin(x * 0.047 - _phase * 1.4 + offset * 2));
-        if (streamTop < 1.0 && streamEnd >= 1.0) {
-            var distance = (x - STREAM_X).abs();
-            if (distance < 110) {
-                y += 5 * (1 - distance / 110.0) * Math.sin(distance * 0.13 - _time * 17);
-            }
-        }
-        return y.toFloat();
-    }
-
-    // Closed by a line of the given thickness, or by a flat bottom.
-    private function wave(size as Number, surface as Float, offset as Float, thickness as Number?, bottom as Float) as Array<Graphics.Point2D> {
-        var top = [] as Array<Graphics.Point2D>;
-        for (var i = 0; i <= WAVE_PARTS; i++) {
-            var x = size * i / WAVE_PARTS;
-            top.add([x, surface + waveHeight(x, offset)] as Graphics.Point2D);
-        }
-        if (thickness == null) {
-            top.add([size, bottom] as Graphics.Point2D);
-            top.add([0, bottom] as Graphics.Point2D);
-            return top;
-        }
-        for (var i = WAVE_PARTS; i >= 0; i--) {
-            var point = top[i];
-            top.add([point[0], point[1] + thickness] as Graphics.Point2D);
-        }
-        return top;
     }
 }
 
@@ -367,8 +353,7 @@ class WaterView extends WatchUi.View {
         drawStatus(dc);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(Layout.CENTER, 118, Graphics.FONT_NUMBER_MEDIUM, total.toString(), CENTERED);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(Layout.CENTER, 186, Graphics.FONT_XTINY, total >= goal ? "Goal reached!" : "of " + goal + " ml", CENTERED);
+        drawLabel(dc, 186, total >= goal ? "Goal reached!" : "of " + goal + " ml", Graphics.COLOR_WHITE);
 
         for (var i = 0; i < Layout.AMOUNTS.size(); i++) {
             var x = Layout.BUTTON_X[i];
@@ -439,7 +424,16 @@ class WaterView extends WatchUi.View {
             }
         }
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(Layout.CENTER, 48, Graphics.FONT_XTINY, text, CENTERED);
+        drawLabel(dc, 48, text, color);
+    }
+
+    // A dark shadow keeps small text readable on the moving water.
+    private function drawLabel(dc as Graphics.Dc, y as Number, text as String, color as Number) as Void {
+        dc.setColor(0x041C30, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(Layout.CENTER + 2, y + 2, Graphics.FONT_XTINY, text, CENTERED);
+        dc.drawText(Layout.CENTER - 1, y - 1, Graphics.FONT_XTINY, text, CENTERED);
+        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(Layout.CENTER, y, Graphics.FONT_XTINY, text, CENTERED);
     }
 
     private function drawNextReminder(dc as Graphics.Dc) as Void {
@@ -450,8 +444,8 @@ class WaterView extends WatchUi.View {
         dc.fillRectangle(x - 7, y - 4, 15, 8);
         dc.fillRoundedRectangle(x - 11, y + 3, 23, 3, 1);
         dc.fillCircle(x, y + 8, 3);
-        dc.drawText(x, 409, Graphics.FONT_XTINY, NextReminder.text(NextReminder.registered(), Time.now().value(),
-            Time.today().value(), WaterStore.startHour()), CENTERED);
+        drawLabel(dc, 409, NextReminder.text(NextReminder.registered(), Time.now().value(),
+            Time.today().value(), WaterStore.startHour()), Graphics.COLOR_WHITE);
     }
 
     private function drawTools(dc as Graphics.Dc, canUndo as Boolean) as Void {

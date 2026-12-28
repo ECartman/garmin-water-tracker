@@ -1,0 +1,19 @@
+<drawables>
+    <bitmap id="WaterBody" filename="body.png" packingFormat="jpg"/>
+    <bitmap id="Surface00" filename="surface00.png" packingFormat="png"/>
+    <bitmap id="Surface01" filename="surface01.png" packingFormat="png"/>
+    <bitmap id="Surface02" filename="surface02.png" packingFormat="png"/>
+    <bitmap id="Surface03" filename="surface03.png" packingFormat="png"/>
+    <bitmap id="Surface04" filename="surface04.png" packingFormat="png"/>
+    <bitmap id="Surface05" filename="surface05.png" packingFormat="png"/>
+    <bitmap id="Surface06" filename="surface06.png" packingFormat="png"/>
+    <bitmap id="Surface07" filename="surface07.png" packingFormat="png"/>
+    <bitmap id="Surface08" filename="surface08.png" packingFormat="png"/>
+    <bitmap id="Surface09" filename="surface09.png" packingFormat="png"/>
+    <bitmap id="Surface10" filename="surface10.png" packingFormat="png"/>
+    <bitmap id="Surface11" filename="surface11.png" packingFormat="png"/>
+    <bitmap id="Surface12" filename="surface12.png" packingFormat="png"/>
+    <bitmap id="Surface13" filename="surface13.png" packingFormat="png"/>
+    <bitmap id="Surface14" filename="surface14.png" packingFormat="png"/>
+    <bitmap id="Surface15" filename="surface15.png" packingFormat="png"/>
+</drawables>
