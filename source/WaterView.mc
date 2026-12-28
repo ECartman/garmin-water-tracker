@@ -48,43 +48,110 @@ module Layout {
 
 //! Water that fills the round screen as the day's total grows.
 class WaterLevel extends WatchUi.Drawable {
-    var level as Float = 0.0;
-    private var _target as Float = 0.0;
+    private const SECONDS = 2.2;
+    // Right of the total, so the stream never runs behind the number.
+    private const STREAM_X = 345;
+    // Animated from 0 to 1 by the system.
+    var progress as Float = 1.0;
+    private var _from as Float = 0.0;
+    private var _target as Float = -1.0;
+    private var _pouring as Boolean = false;
 
     function initialize() {
         Drawable.initialize({ :identifier => "water" });
     }
 
     function moveTo(target as Float) as Void {
-        if (target != _target) {
-            _target = target;
-            WatchUi.animate(self, :level, WatchUi.ANIM_TYPE_EASE_OUT, level, target, 0.6, null);
+        if (target == _target) {
+            return;
         }
+        var firstTime = _target < 0;
+        _from = firstTime ? 0.0 : level();
+        _pouring = !firstTime && target > _from;
+        _target = target;
+        WatchUi.cancelAllAnimations();
+        progress = 0.0;
+        WatchUi.animate(self, :progress, WatchUi.ANIM_TYPE_LINEAR, 0.0, 1.0, SECONDS, null);
+    }
+
+    // The water starts to rise once the stream has reached it.
+    private function level() as Float {
+        var part = _pouring ? (progress - 0.12) / 0.75 : progress / 0.6;
+        part = part < 0.0 ? 0.0 : (part > 1.0 ? 1.0 : part);
+        return _from + (_target - _from) * part * part * (3 - 2 * part);
     }
 
     function draw(dc as Graphics.Dc) as Void {
-        if (level <= 0.0) {
+        var current = level();
+        var full = current >= 1.0;
+        var size = dc.getWidth();
+        var surface = full ? -20.0 : size * (1.0 - current);
+        if (_pouring && !full) {
+            drawStream(dc, surface);
+        }
+        if (current <= 0.0) {
             return;
         }
-        var full = level >= 1.0;
-        var size = dc.getWidth();
-        var surface = full ? -20.0 : size * (1.0 - level);
         dc.setColor(full ? 0x0B5C48 : 0x0B4A85, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon(wave(size, surface, size));
         if (!full) {
             dc.setColor(0x1B6DB0, Graphics.COLOR_TRANSPARENT);
             dc.fillPolygon(wave(size, surface, null));
+            if (_pouring && progress > 0.12 && progress < 0.88) {
+                drawSplash(dc, surface);
+            }
+        }
+    }
+
+    private function drawStream(dc as Graphics.Dc, surface as Float) as Void {
+        var head = progress < 0.12 ? surface * progress / 0.12 : surface + 12;
+        var tail = progress > 0.75 ? (surface + 12) * (progress - 0.75) / 0.13 : 0.0;
+        if (tail >= head) {
+            return;
+        }
+        dc.setColor(0x2F8FDB, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(stream(tail, head, 9.0));
+        dc.setColor(0x7CCBFA, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon(stream(tail, head, 3.0));
+    }
+
+    private function stream(tail as Float, head as Float, width as Float) as Array<Graphics.Point2D> {
+        var points = [] as Array<Graphics.Point2D>;
+        for (var i = 0; i <= 8; i++) {
+            points.add([STREAM_X - width + sway(i), tail + (head - tail) * i / 8] as Graphics.Point2D);
+        }
+        for (var i = 8; i >= 0; i--) {
+            points.add([STREAM_X + width + sway(i), tail + (head - tail) * i / 8] as Graphics.Point2D);
+        }
+        return points;
+    }
+
+    private function sway(i as Number) as Float {
+        return (3 * Math.sin(i * 0.9 - progress * 40)).toFloat();
+    }
+
+    // Drops that jump out of the water where the stream lands.
+    private function drawSplash(dc as Graphics.Dc, surface as Float) as Void {
+        dc.setColor(0x7CCBFA, Graphics.COLOR_TRANSPARENT);
+        for (var i = 0; i < 6; i++) {
+            var age = progress * 7 + i * 0.37;
+            age -= age.toNumber();
+            var side = (i % 2 == 0 ? 1 : -1) * (14 + i * 5);
+            dc.fillCircle(STREAM_X + side * (0.4 + age), surface - (24 + i * 3) * 4 * age * (1 - age), 4 - (3 * age).toNumber());
         }
     }
 
     // With a bottom this is the body of water; without one it is a thin line on the surface.
     private function wave(size as Number, surface as Float, bottom as Number?) as Array<Graphics.Point2D> {
         var points = [] as Array<Graphics.Point2D>;
+        // The waves run and are higher while the water moves, then calm down.
+        var height = 7 + 8 * (1 - progress);
+        var shift = 14 * progress * (2 - progress);
         for (var i = 0; i <= 20; i++) {
-            points.add([size * i / 20, surface + 7 * Math.sin(i * 0.63)] as Graphics.Point2D);
+            points.add([size * i / 20, surface + height * Math.sin(i * 0.63 + shift)] as Graphics.Point2D);
         }
         for (var i = 20; i >= 0; i--) {
-            points.add([size * i / 20, bottom != null ? bottom : surface + 5 + 7 * Math.sin(i * 0.63)] as Graphics.Point2D);
+            points.add([size * i / 20, bottom != null ? bottom : surface + 5 + height * Math.sin(i * 0.63 + shift)] as Graphics.Point2D);
         }
         return points;
     }
