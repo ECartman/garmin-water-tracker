@@ -63,6 +63,10 @@ def delete_built_app():
         shutil.rmtree(OUTPUT)
 
 
+def show_folder():
+    subprocess.Popen(["explorer", "/select,", str(APP)])
+
+
 def build(java, compiler):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
@@ -103,14 +107,22 @@ def main():
     if not built:
         return 1
 
-    print(f"PASSED: {APP}")
-    print("\nStep 4 of 4: the watch")
+    print("PASSED: the app with your login is ready.")
+    print("\nStep 4 of 4: the watch. Write down the code above first.")
     print("  1. Connect the watch by USB.")
-    print("  2. Copy the file above to GARMIN/Apps and replace the old one.")
-    print("  3. Unplug the watch, open the app, tap 'Tap to pair' and type the code.")
-    print("  4. Add a drink and wait until the app shows 'Synced'.")
-    print("\nThis file contains your encrypted login. Do not share it.")
-    input("When the watch shows 'Synced', press Enter to delete it from this PC: ")
+    print("  2. A folder opens now. Copy WaterTracker.prg from it to GARMIN/Apps on the watch.")
+    print("     Replace the old file.")
+    print("  3. Unplug the watch and open the app. Tap 'Tap to pair' and type the code.")
+    print("  4. Add a drink and wait until the watch shows 'Synced'.")
+    print(f"\nThe file: {APP}")
+    print("It contains your encrypted login. Do not share it.")
+    show_folder()
+    print("\nDO NOT DELETE IT YET. The watch needs it first.")
+    while True:
+        answer = input("Only when the watch shows 'Synced', type DELETE to remove it from this PC: ").strip()
+        if answer.upper() == "DELETE":
+            break
+        print("Nothing was deleted. The file is still there.")
     delete_built_app()
     print("Deleted. The login is now only on the watch.")
     return 0
