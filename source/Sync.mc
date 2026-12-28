@@ -1,7 +1,9 @@
 import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -18,7 +20,8 @@ module SyncCodes {
     }
 }
 
-//! Sends each day's net change to Garmin Connect. Unsent changes stay in storage.
+//! Sends each day's net change and the goal to Garmin Connect, and takes over what was changed there.
+//! Unsent changes stay in storage and win over Garmin's values.
 class Syncer {
     enum State { IDLE, BUSY, WAITING, SIGN_IN }
 
@@ -27,12 +30,22 @@ class Syncer {
     private const IN_FLIGHT = "inFlight";
     private const MAX_SENDS = 2;
     private const SETTLE_MS = 1000;
+    // Garmin may still give the old values for a moment after a change.
+    private const STALE_SECONDS = 60;
 
     var state as State = IDLE;
     var offline as Boolean = false;
     //! Set when the user should be told about a refused login.
     var promptDue as Boolean = false;
+    //! Garmin answered, but did not take the goal.
+    var goalRefused as Boolean = false;
     private var _login as Login?;
+    private var _readDay as Number = 0;
+    private var _pulled as Boolean = false;
+    private var _goalSending as Number = 0;
+    private var _goalSentAt as Number = 0;
+    // [day, Garmin's total before sending, amount, time] of the last accepted change.
+    private var _lastSent as Array<Number>?;
     private var _refreshed as Boolean = false;
     private var _sends as Number = 0;
     private var _timer as Timer.Timer = new Timer.Timer();
@@ -41,7 +54,7 @@ class Syncer {
     function initialize() {
         if (Tokens.paired() && Tokens.rejected()) {
             state = SIGN_IN;
-        } else if (pendingDays().size() > 0 || inFlight() != null) {
+        } else if (pendingDays().size() > 0 || inFlight() != null || goalUnsent()) {
             state = WAITING;
         }
     }
@@ -60,13 +73,29 @@ class Syncer {
         Application.Storage.setValue(IN_FLIGHT, item as Array<Application.Storage.ValueType>);
     }
 
-    //! Saves the change now, then sends the day's net amount once the taps stop.
-    function queue(amount as Number) as Void {
-        if (!Tokens.paired()) {
-            return;
+    private function goalUnsent() as Boolean {
+        return Application.Storage.getValue(WaterStore.GOAL_UNSENT) != null;
+    }
+
+    function goalChanged() as Void {
+        // Before pairing, Garmin's goal is the one to keep.
+        if (Tokens.paired()) {
+            Application.Storage.setValue(WaterStore.GOAL_UNSENT, true);
+            start();
         }
+    }
+
+    private function addPending(day as Number, amount as Number) as Void {
         var pending = pendingDays();
-        var day = WaterStore.today();
+        if (!Tokens.paired()) {
+            // Only today's water is sent when a login is added later.
+            var days = pending.keys();
+            for (var i = 0; i < days.size(); i++) {
+                if (days[i] != day) {
+                    pending.remove(days[i]);
+                }
+            }
+        }
         var current = pending[day];
         var total = (current == null ? 0 : current) + amount;
         if (total == 0) {
@@ -75,6 +104,23 @@ class Syncer {
             pending.put(day, total);
         }
         Application.Storage.setValue(PENDING, pending as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+    }
+
+    // A change that never left the watch can still be cancelled by an undo.
+    private function takeBackUnsent() as Void {
+        var item = inFlight();
+        if (item != null && item[2] < 0) {
+            Application.Storage.deleteValue(IN_FLIGHT);
+            addPending(item[0], item[1]);
+        }
+    }
+
+    //! Saves the change now, then sends the day's net amount once the taps stop.
+    function queue(amount as Number) as Void {
+        addPending(WaterStore.today(), amount);
+        if (!Tokens.paired()) {
+            return;
+        }
         _timer.stop();
         _timer.start(method(:start), SETTLE_MS, false);
         _settling = true;
@@ -98,7 +144,10 @@ class Syncer {
             reject();
             return;
         }
+        takeBackUnsent();
         offline = false;
+        goalRefused = false;
+        _pulled = false;
         _refreshed = false;
         _sends = 0;
         state = BUSY;
@@ -116,6 +165,7 @@ class Syncer {
         _settling = false;
         Application.Storage.deleteValue(PENDING);
         Application.Storage.deleteValue(IN_FLIGHT);
+        Application.Storage.deleteValue(WaterStore.GOAL_UNSENT);
         finish(IDLE);
     }
 
@@ -141,7 +191,14 @@ class Syncer {
             var pending = pendingDays();
             var days = pending.keys();
             if (days.size() == 0) {
-                finish(IDLE);
+                // The goal goes last: a refused goal must not hold back the water.
+                if (!_pulled) {
+                    readDay(WaterStore.today());
+                } else if (goalUnsent()) {
+                    sendGoal();
+                } else {
+                    finish(IDLE);
+                }
                 return;
             }
             if (_settling) {
@@ -154,8 +211,7 @@ class Syncer {
             Application.Storage.setValue(PENDING, pending as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
             _sends = 0;
         }
-        WatchUi.requestUpdate();
-        readTotal();
+        readDay((inFlight() as Array<Number>)[0]);
     }
 
     private function dateText(day as Number) as String {
@@ -167,9 +223,10 @@ class Syncer {
     }
 
     // Reading the total first is what tells a lost reply apart from a lost request.
-    private function readTotal() as Void {
-        var item = inFlight() as Array<Number>;
-        Communications.makeWebRequest(Endpoints.API + "/usersummary-service/usersummary/hydration/daily/" + dateText(item[0]), null, {
+    private function readDay(day as Number) as Void {
+        _readDay = day;
+        WatchUi.requestUpdate();
+        Communications.makeWebRequest(Endpoints.API + "/usersummary-service/usersummary/hydration/allData/" + dateText(day), null, {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :headers => requestHeaders("Bearer " + (_login as Login).accessToken, Communications.REQUEST_CONTENT_TYPE_JSON),
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
@@ -181,10 +238,16 @@ class Syncer {
             onFailure(code);
             return;
         }
-        var value = data["valueInML"];
-        var total = value == null ? 0 : (value as Float).toNumber();
-        var item = inFlight() as Array<Number>;
-        if (item[2] >= 0 && (total - item[2] - item[1]).abs() <= 1) {
+        var total = takeOver(_readDay, data);
+        if (_readDay == WaterStore.today()) {
+            _pulled = true;
+        }
+        var item = inFlight();
+        if (item == null || item[0] != _readDay) {
+            next();
+            return;
+        }
+        if (arrived(item, total)) {
             Application.Storage.deleteValue(IN_FLIGHT);
             next();
             return;
@@ -197,6 +260,71 @@ class Syncer {
         item[2] = total;
         setInFlight(item);
         send(item);
+    }
+
+    private function whole(value as Object?) as Number {
+        return value == null ? 0 : Math.round((value as Float).toFloat()).toNumber();
+    }
+
+    private function arrived(item as Array<Number>, total as Number) as Boolean {
+        return item[2] >= 0 && (total - item[2] - item[1]).abs() <= 1;
+    }
+
+    //! Brings today's water and goal on the watch in line with Garmin's reply. Returns Garmin's total.
+    function takeOver(day as Number, data as Dictionary) as Number {
+        var total = whole(data["valueInML"]);
+        var now = Time.now().value();
+        var last = _lastSent;
+        if (last != null && last[0] == day && (total - last[1]).abs() <= 1 && now - last[3] < STALE_SECONDS) {
+            total += last[2];
+        }
+        if (day != WaterStore.today()) {
+            return total;
+        }
+        var waiting = pendingDays()[day];
+        var unsent = waiting == null ? 0 : waiting as Number;
+        var item = inFlight();
+        if (item != null && item[0] == day && !arrived(item, total)) {
+            unsent += item[1];
+        }
+        WaterStore.matchTotal(total + unsent);
+
+        var goal = whole(data["goalInML"]);
+        var base = data["baseGoalInML"] == null ? goal : whole(data["baseGoalInML"]);
+        WaterStore.matchGoal(base, goal, goalUnsent() || now - _goalSentAt < STALE_SECONDS);
+        // The goal may be reached now, or not any more.
+        Reminders.schedule();
+        return total;
+    }
+
+    private function sendGoal() as Void {
+        _goalSending = WaterStore.baseGoal();
+        WatchUi.requestUpdate();
+        Communications.makeWebRequest(Endpoints.API + "/goal-service/goal/user/effective/hydration/" + dateText(WaterStore.today()),
+            { "goalType" => "HYDRATION", "goalValue" => _goalSending } as Dictionary<Object, Object>, {
+            :method => Communications.HTTP_REQUEST_METHOD_PUT,
+            :headers => requestHeaders("Bearer " + (_login as Login).accessToken, Communications.REQUEST_CONTENT_TYPE_JSON),
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
+        }, method(:onGoalSent));
+    }
+
+    function onGoalSent(code as Number, data as Dictionary or String or Null) as Void {
+        if (code < 200 || code >= 300) {
+            goalRefused = code >= 400 && code < 500 && code != 401 && code != 403 && code != 429;
+            onFailure(code);
+            return;
+        }
+        // Garmin's goal field does not name its unit, so check that it understood the number.
+        if (data instanceof Dictionary && data["goalValue"] != null && (whole(data["goalValue"]) - _goalSending).abs() > 1) {
+            goalRefused = true;
+            finish(WAITING);
+            return;
+        }
+        _goalSentAt = Time.now().value();
+        if (WaterStore.baseGoal() == _goalSending) {
+            Application.Storage.deleteValue(WaterStore.GOAL_UNSENT);
+        }
+        next();
     }
 
     private function send(item as Array<Number>) as Void {
@@ -223,11 +351,13 @@ class Syncer {
 
     function onSent(code as Number, data as Dictionary or String or Null) as Void {
         if (code >= 200 && code < 300) {
+            var item = inFlight() as Array<Number>;
+            _lastSent = [item[0], item[2], item[1], Time.now().value()] as Array<Number>;
             Application.Storage.deleteValue(IN_FLIGHT);
             next();
         } else if (code <= -300) {
             // The drink may have arrived even though the reply did not.
-            readTotal();
+            readDay((inFlight() as Array<Number>)[0]);
         } else {
             onFailure(code);
         }

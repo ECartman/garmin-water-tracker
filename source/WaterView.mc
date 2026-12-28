@@ -362,7 +362,7 @@ class WaterView extends WatchUi.View {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(x, y + Layout.LABEL_OFFSET[i], Graphics.FONT_TINY, "+" + Layout.AMOUNTS[i], CENTERED);
         }
-        drawTools(dc, total > 0);
+        drawTools(dc, WaterStore.canUndo());
         drawNextReminder(dc);
         if (getSyncer().promptDue && !Tokens.needsCode()) {
             // A new screen cannot be opened while this one is being drawn.
@@ -417,7 +417,7 @@ class WaterView extends WatchUi.View {
             if (state == Syncer.SIGN_IN) {
                 text = "Sign in again";
             } else if (state == Syncer.WAITING) {
-                text = getSyncer().offline ? "No connection" : "Not synced";
+                text = getSyncer().offline ? "No connection" : getSyncer().goalRefused ? "Goal not synced" : "Not synced";
             } else {
                 text = state == Syncer.BUSY ? "Syncing" : "Synced";
                 color = SOFT;

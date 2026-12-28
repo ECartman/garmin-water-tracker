@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 ACCESS = "A" * 1800
-STATE = {"total": 0.0, "refresh": "R1" + "r" * 900, "access": None, "mode": "ok"}
+STATE = {"total": 0.0, "refresh": "R1" + "r" * 900, "access": None, "mode": "ok", "goal": 2800.0, "raise": 0.0}
 
 # Answers of the login server when the access token has ended.
 REFUSALS = {"revoked": 401, "invalid": 400, "blocked": 403, "logindown": 503}
@@ -37,13 +37,19 @@ class Handler(BaseHTTPRequestHandler):
             if STATE["mode"] in REFUSALS:
                 STATE["access"] = None
             return self.reply(200, STATE["mode"])
+        if self.path.startswith("/set/"):
+            # /set/total/1500, /set/goal/3000 or /set/raise/400: a change made in Garmin Connect.
+            _, _, name, value = self.path.split("/")
+            STATE[name] = float(value)
+            return self.reply(200, STATE[name])
         if STATE["mode"] == "slow":
             time.sleep(2)
         if not self.authorized():
             self.note("401")
             return self.reply(401)
         self.note("200")
-        self.reply(200, {"valueInML": STATE["total"] or None, "goalInML": 2500.0})
+        self.reply(200, {"valueInML": STATE["total"] or None, "goalInML": STATE["goal"] + STATE["raise"],
+                         "baseGoalInML": STATE["goal"], "hydrationMeasurementUnit": "milliliter"})
 
     def do_PUT(self):
         raw = self.body()
@@ -53,6 +59,13 @@ class Handler(BaseHTTPRequestHandler):
         if STATE["mode"] == "down":
             self.note("503")
             return self.reply(503)
+        if self.path.startswith("/goal-service/"):
+            if STATE["mode"] == "nogoal":
+                self.note("goal refused 400")
+                return self.reply(400)
+            STATE["goal"] = float(json.loads(raw)["goalValue"])
+            self.note(f"goal {raw}")
+            return self.reply(200, {"goalType": "HYDRATION", "goalValue": STATE["goal"]})
         STATE["total"] += json.loads(raw)["valueInML"]
         self.note(f"saved {raw}")
         if STATE["mode"] == "lost":

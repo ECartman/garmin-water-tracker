@@ -58,7 +58,7 @@ module Settings {
 
     function open() as Void {
         var menu = new WatchUi.Menu2({ :title => "Settings" });
-        addIcon(menu, "Daily goal", label(WaterStore.GOAL, WaterStore.goal()), WaterStore.GOAL, :goal);
+        addIcon(menu, "Daily goal", label(WaterStore.GOAL, WaterStore.baseGoal()), WaterStore.GOAL, :goal);
         addIcon(menu, "Reminders", reminderSummary(), :reminders, :reminders);
         if (Tokens.paired()) {
             addIcon(menu, "Garmin sync", Tokens.rejected() ? "Login rejected" : "On", :disconnect, :sync);
@@ -92,7 +92,7 @@ module Settings {
         }
         var first = 1000;
         var last = 5000;
-        var step = 250;
+        var step = 100;
         if (key.equals(WaterStore.START_HOUR)) {
             first = 5;
             last = 12;
@@ -103,14 +103,22 @@ module Settings {
             step = 1;
         }
         var values = [] as Array<Number>;
+        // A goal set in Garmin Connect can fall between the steps or outside them.
+        var now = current(key);
+        if (now < first) {
+            values.add(now);
+        }
         for (var value = first; value <= last; value += step) {
             values.add(value);
+            if (now > value && (now < value + step || value == last)) {
+                values.add(now);
+            }
         }
         return values;
     }
 
     function current(key as String) as Number {
-        return key.equals(WaterStore.GOAL) ? WaterStore.goal()
+        return key.equals(WaterStore.GOAL) ? WaterStore.baseGoal()
             : key.equals(WaterStore.INTERVAL_MINUTES) ? WaterStore.intervalMinutes()
             : key.equals(WaterStore.START_HOUR) ? WaterStore.startHour() : WaterStore.endHour();
     }
@@ -189,7 +197,11 @@ class ChoiceDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var value = item.getId() as Number;
+        var changed = value != Settings.current(_key);
         Application.Storage.setValue(_key, value);
+        if (changed && _key.equals(WaterStore.GOAL)) {
+            getSyncer().goalChanged();
+        }
         _parent.setSubLabel(Settings.label(_key, value));
         if (_summary != null) {
             _summary.setSubLabel(Settings.reminderSummary());

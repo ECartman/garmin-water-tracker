@@ -6,6 +6,14 @@ import Toybox.Time;
 (:background, :glance)
 module WaterStore {
     const GOAL = "goal";
+    // Set while Garmin Connect does not have the watch's goal yet.
+    const GOAL_UNSENT = "goalUnsent";
+    // [day, ml] that Garmin adds to the goal of that day, for example after an activity.
+    const GOAL_RAISE = "goalRaise";
+    // [day, ml] added (or removed, when negative) in Garmin Connect instead of on the watch.
+    const REMOTE = "remote";
+    const MIN_GOAL = 500;
+    const MAX_GOAL = 10000;
     const REMINDERS_ON = "remindersOn";
     const INTERVAL_MINUTES = "intervalMinutes";
     const START_HOUR = "startHour";
@@ -20,7 +28,10 @@ module WaterStore {
         return value instanceof Number ? value : fallback;
     }
 
-    function goal() as Number { return numberOr(GOAL, 2500); }
+    //! The user's normal goal, which the settings show and change.
+    function baseGoal() as Number { return numberOr(GOAL, 2500); }
+    //! The goal that counts today.
+    function goal() as Number { return baseGoal() + amountToday(GOAL_RAISE); }
     function intervalMinutes() as Number { return numberOr(INTERVAL_MINUTES, 60); }
     function startHour() as Number { return numberOr(START_HOUR, 8); }
     function endHour() as Number { return numberOr(END_HOUR, 21); }
@@ -43,7 +54,21 @@ module WaterStore {
         return list instanceof Array ? list as Array<Number> : [] as Array<Number>;
     }
 
+    function amountToday(key as String) as Number {
+        var item = Application.Storage.getValue(key);
+        return item instanceof Array && item[0] == today() ? item[1] as Number : 0;
+    }
+
+    function setAmountToday(key as String, amount as Number) as Void {
+        Application.Storage.setValue(key, [today(), amount] as Array<Application.Storage.ValueType>);
+    }
+
     function total() as Number {
+        return ownTotal() + amountToday(REMOTE);
+    }
+
+    //! Water added on this watch today.
+    function ownTotal() as Number {
         var amounts = todayList(AMOUNTS);
         var sum = 0;
         for (var i = 0; i < amounts.size(); i++) {
@@ -71,15 +96,40 @@ module WaterStore {
         save(amounts, times);
     }
 
-    //! Returns the removed amount, or 0 when there was nothing to undo.
+    //! Makes today's total equal to Garmin's without touching the watch's own drinks.
+    function matchTotal(wanted as Number) as Void {
+        setAmountToday(REMOTE, (wanted < 0 ? 0 : wanted) - ownTotal());
+    }
+
+    //! Takes over Garmin's goal. Values that make no sense are ignored.
+    function matchGoal(base as Number, forToday as Number, keepBase as Boolean) as Void {
+        if (base < MIN_GOAL || base > MAX_GOAL) {
+            return;
+        }
+        if (!keepBase) {
+            Application.Storage.setValue(GOAL, base);
+        }
+        setAmountToday(GOAL_RAISE, forToday > base && forToday <= 2 * MAX_GOAL ? forToday - base : 0);
+    }
+
+    function canUndo() as Boolean {
+        return todayList(AMOUNTS).size() > 0 && total() > 0;
+    }
+
+    //! Returns the removed amount, or 0 when there was nothing to undo. It can be less than
+    //! the last drink when water was removed in Garmin Connect, so the total never goes below 0.
     function undo() as Number {
         var amounts = todayList(AMOUNTS);
         var times = todayList(TIMES);
         var count = amounts.size();
-        if (count == 0) {
+        var before = total();
+        if (count == 0 || before <= 0) {
             return 0;
         }
         save(amounts.slice(0, count - 1), times.slice(0, count - 1));
-        return amounts[count - 1];
+        if (total() < 0) {
+            matchTotal(0);
+        }
+        return before - total();
     }
 }

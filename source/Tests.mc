@@ -165,6 +165,81 @@ function onlyGarminCanRejectLogin(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function connectChangesReachTheWatch(logger as Test.Logger) as Boolean {
+    var day = WaterStore.today();
+    Application.Storage.clearValues();
+    WaterStore.addDrink(500);
+    var sync = new Syncer();
+    // 300 ml added in Connect. Undo removes only the watch's own 500.
+    sync.takeOver(day, { "valueInML" => 800.0, "goalInML" => 2800.0, "baseGoalInML" => 2800.0 });
+    Test.assert(WaterStore.total() == 800 && WaterStore.goal() == 2800 && WaterStore.canUndo());
+    Test.assert(WaterStore.undo() == 500 && WaterStore.total() == 300 && !WaterStore.canUndo() && WaterStore.undo() == 0);
+    // Water removed in Connect, down to less than the last drink.
+    WaterStore.addDrink(500);
+    sync.takeOver(day, { "valueInML" => 100.0, "goalInML" => 2800.0 });
+    Test.assert(WaterStore.total() == 100 && WaterStore.undo() == 100 && WaterStore.total() == 0);
+    // An empty day in Connect, then another day's reply, which must change nothing.
+    WaterStore.addDrink(250);
+    sync.takeOver(day, { "valueInML" => null, "goalInML" => 2800.0 });
+    Test.assert(WaterStore.total() == 0);
+    sync.takeOver(day - 1, { "valueInML" => 900.0, "goalInML" => 3000.0 });
+    Test.assert(WaterStore.total() == 0 && WaterStore.goal() == 2800);
+    // Yesterday's difference does not count today.
+    Application.Storage.setValue(WaterStore.REMOTE, [day - 1, 700] as Array<Application.Storage.ValueType>);
+    Test.assert(WaterStore.total() == 250);
+    Application.Storage.clearValues();
+    return true;
+}
+
+(:test)
+function unsentWaterIsNotLost(logger as Test.Logger) as Boolean {
+    var day = WaterStore.today();
+    var reply = { "valueInML" => 1000.0, "goalInML" => 2500.0 };
+    Application.Storage.clearValues();
+    WaterStore.addDrink(250);
+    Application.Storage.setValue("pending", { day => 250 } as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+    new Syncer().takeOver(day, reply);
+    Test.assertEqual(WaterStore.total(), 1250);
+    // Being sent: not in Garmin's total yet, then in it.
+    Application.Storage.deleteValue("pending");
+    Application.Storage.setValue("inFlight", [day, 250, 1000] as Array<Application.Storage.ValueType>);
+    new Syncer().takeOver(day, reply);
+    Test.assertEqual(WaterStore.total(), 1250);
+    new Syncer().takeOver(day, { "valueInML" => 1250.0, "goalInML" => 2500.0 });
+    Test.assertEqual(WaterStore.total(), 1250);
+    Application.Storage.clearValues();
+    return true;
+}
+
+(:test)
+function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
+    var day = WaterStore.today();
+    Application.Storage.clearValues();
+    var sync = new Syncer();
+    // A goal raised for today only is not saved as the normal goal.
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 3300.0, "baseGoalInML" => 2800.0 });
+    Test.assert(WaterStore.goal() == 3300 && WaterStore.baseGoal() == 2800);
+    // Values in another unit or without sense are ignored.
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 95.0, "baseGoalInML" => 95.0 });
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 80000.0 });
+    sync.takeOver(day, { "valueInML" => 0.0 });
+    Test.assertEqual(WaterStore.baseGoal(), 2800);
+    // A goal chosen on the watch wins until Garmin has it.
+    Application.Storage.setValue(WaterStore.GOAL, 3000);
+    Application.Storage.setValue(WaterStore.GOAL_UNSENT, true);
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 2800.0, "baseGoalInML" => 2800.0 });
+    Test.assert(WaterStore.baseGoal() == 3000 && WaterStore.goal() == 3000);
+    sync.onGoalSent(400, null);
+    Test.assert(sync.goalRefused && sync.state == Syncer.WAITING && Application.Storage.getValue(WaterStore.GOAL_UNSENT) != null);
+    // The list offers a goal that falls between the steps.
+    Application.Storage.setValue(WaterStore.GOAL, 2850);
+    var choices = Settings.choices(WaterStore.GOAL);
+    Test.assert(choices.indexOf(2850) == choices.indexOf(2800) + 1 && choices.size() == 42);
+    Application.Storage.clearValues();
+    return true;
+}
+
+(:test)
 function reminderAcceptsThreeActions(logger as Test.Logger) as Boolean {
     Reminders.show();
     return true;
