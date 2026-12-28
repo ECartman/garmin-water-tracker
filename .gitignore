@@ -1,0 +1,5 @@
+bin/
+*.der
+*.pem
+resources-sync/sync_box.json
+__pycache__/

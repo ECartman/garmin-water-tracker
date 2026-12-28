@@ -1,0 +1,66 @@
+import Toybox.Application;
+import Toybox.Lang;
+import Toybox.WatchUi;
+
+//! The Garmin login, held encrypted in storage.
+class Login {
+    var clientId as String;
+    var profileId as String;
+    var refreshToken as String;
+    var accessToken as String;
+
+    function initialize(plain as String) {
+        var fields = [] as Array<String>;
+        var rest = plain;
+        for (var i = 0; i < 3; i++) {
+            var split = rest.find("\n") as Number;
+            fields.add(rest.substring(0, split) as String);
+            rest = rest.substring(split + 1, rest.length()) as String;
+        }
+        clientId = fields[0];
+        profileId = fields[1];
+        refreshToken = fields[2];
+        accessToken = rest;
+    }
+
+    function serialize() as String {
+        return clientId + "\n" + profileId + "\n" + refreshToken + "\n" + accessToken;
+    }
+}
+
+module Tokens {
+    const LOGIN = "login";
+    const BOX_ID = "boxId";
+
+    function save(login as Login) as Void {
+        Application.Storage.setValue(LOGIN, Vault.toBase64(Vault.seal(Vault.deviceKey(), login.serialize())));
+    }
+
+    function load() as Login? {
+        var stored = Application.Storage.getValue(LOGIN);
+        if (!(stored instanceof String)) {
+            return null;
+        }
+        var plain = Vault.open(Vault.deviceKey(), Vault.fromBase64(stored));
+        return plain == null ? null : new Login(plain);
+    }
+
+    function paired() as Boolean {
+        return Application.Storage.getValue(LOGIN) instanceof String;
+    }
+
+    function forget() as Void {
+        Application.Storage.deleteValue(LOGIN);
+    }
+
+    function box() as Dictionary {
+        return WatchUi.loadResource(Rez.JsonData.SyncBox) as Dictionary;
+    }
+
+    //! True when this build carries a login that has not been unlocked yet.
+    function needsCode() as Boolean {
+        var id = box()["id"];
+        var opened = Application.Storage.getValue(BOX_ID);
+        return id instanceof String && !(opened instanceof String && id.equals(opened));
+    }
+}
