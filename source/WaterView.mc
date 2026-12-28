@@ -33,7 +33,14 @@ module Layout {
     const AMOUNTS = [250, 500, 750] as Array<Number>;
     const BUTTON_X = [101, 227, 353] as Array<Number>;
     const BUTTON_Y = [276, 296, 276] as Array<Number>;
-    const BUTTON_RADIUS = 56;
+    const GLASS_LEVEL = [0.26, 0.62, 0.86] as Array<Float>;
+    // Keeps each number clear of the water line in its glass.
+    const LABEL_OFFSET = [-9, 19, 6] as Array<Number>;
+    // Glass measurements, from its middle.
+    const GLASS_HALF_HEIGHT = 56;
+    const GLASS_TOP = 54;
+    const GLASS_BOTTOM = 43;
+    const GLASS_RIM = 9;
     const TOOL_Y = 402;
     const UNDO_X = 180;
     const SETTINGS_X = 274;
@@ -132,16 +139,52 @@ class WaterView extends WatchUi.View {
         for (var i = 0; i < Layout.AMOUNTS.size(); i++) {
             var x = Layout.BUTTON_X[i];
             var y = Layout.BUTTON_Y[i];
-            dc.setColor(0xE8F5FF, Graphics.COLOR_TRANSPARENT);
-            dc.fillCircle(x, y, Layout.BUTTON_RADIUS);
-            dc.setColor(0x06304F, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(x, y, Graphics.FONT_TINY, "+" + Layout.AMOUNTS[i], CENTERED);
+            drawGlass(dc, x, y, Layout.GLASS_LEVEL[i]);
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(x, y + Layout.LABEL_OFFSET[i], Graphics.FONT_TINY, "+" + Layout.AMOUNTS[i], CENTERED);
         }
         drawTools(dc, total > 0);
         if (getSyncer().promptDue && !Tokens.needsCode()) {
             // A new screen cannot be opened while this one is being drawn.
             _promptTimer.start(method(:openPrompt), 50, false);
         }
+    }
+
+    private function drawGlass(dc as Graphics.Dc, x as Number, y as Number, level as Float) as Void {
+        var top = y - Layout.GLASS_HALF_HEIGHT;
+        var bottom = y + Layout.GLASS_HALF_HEIGHT;
+        dc.setFill(Graphics.createColor(45, 255, 255, 255));
+        dc.fillPolygon(glassShape(x, y, 1.0));
+        dc.setFill(Graphics.createColor(150, 45, 150, 235));
+        dc.fillPolygon(glassShape(x, y, level));
+
+        var half = glassHalfWidth(level);
+        dc.setFill(Graphics.createColor(230, 125, 205, 250));
+        dc.fillEllipse(x, bottom - 2 * Layout.GLASS_HALF_HEIGHT * level, half - 1, Layout.GLASS_RIM * half / Layout.GLASS_TOP - 2);
+
+        dc.setPenWidth(3);
+        dc.setStroke(Graphics.createColor(200, 225, 243, 255));
+        dc.drawEllipse(x, top, Layout.GLASS_TOP, Layout.GLASS_RIM);
+        var base = Layout.GLASS_BOTTOM;
+        dc.drawLine(x - Layout.GLASS_TOP, top, x - base - 1, bottom - 10);
+        dc.drawLine(x + Layout.GLASS_TOP, top, x + base + 1, bottom - 10);
+        dc.drawArc(x - base + 10, bottom - 11, 11, Graphics.ARC_COUNTER_CLOCKWISE, 180, 270);
+        dc.drawArc(x + base - 10, bottom - 11, 11, Graphics.ARC_COUNTER_CLOCKWISE, 270, 360);
+        dc.drawLine(x - base + 10, bottom, x + base - 10, bottom);
+    }
+
+    private function glassHalfWidth(level as Float) as Float {
+        return Layout.GLASS_BOTTOM + (Layout.GLASS_TOP - Layout.GLASS_BOTTOM) * level;
+    }
+
+    // The inside of the glass, from its rounded bottom up to the level.
+    private function glassShape(x as Number, y as Number, level as Float) as Array<Graphics.Point2D> {
+        var bottom = y + Layout.GLASS_HALF_HEIGHT;
+        var top = bottom - 2 * Layout.GLASS_HALF_HEIGHT * level;
+        var half = glassHalfWidth(level);
+        var base = Layout.GLASS_BOTTOM;
+        return [[x - half, top], [x + half, top], [x + base + 1, bottom - 10], [x + base - 3, bottom - 3], [x + base - 11, bottom],
+            [x - base + 11, bottom], [x - base + 3, bottom - 3], [x - base - 1, bottom - 10]] as Array<Graphics.Point2D>;
     }
 
     private function drawStatus(dc as Graphics.Dc) as Void {
