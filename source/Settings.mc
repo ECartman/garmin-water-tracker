@@ -88,7 +88,7 @@ module Settings {
 
     function choices(key as String) as Array<Number> {
         if (key.equals(WaterStore.INTERVAL_MINUTES)) {
-            return [30, 45, 60, 90, 120, 180] as Array<Number>;
+            return [30, 45, 60, 90, 120, 180, 240] as Array<Number>;
         }
         var first = 1000;
         var last = 5000;

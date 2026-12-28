@@ -48,6 +48,9 @@ function nextReminderFollowsRules(logger as Test.Logger) as Boolean {
     Test.assertEqual(Reminders.nextTime(midnight + 21 * hour, midnight, midnight + 21 * hour, false, hour, 8, 21), midnight + 32 * hour);
     // Goal reached.
     Test.assertEqual(Reminders.nextTime(midnight + 12 * hour, midnight, midnight + 12 * hour, true, hour, 8, 21), midnight + 32 * hour);
+    // Every 4 hours: 16:00 is followed by 20:00, and 20:00 by the next morning.
+    Test.assertEqual(Reminders.nextTime(midnight + 16 * hour, midnight, midnight + 16 * hour, false, 4 * hour, 8, 21), midnight + 20 * hour);
+    Test.assertEqual(Reminders.nextTime(midnight + 20 * hour, midnight, midnight + 20 * hour, false, 4 * hour, 8, 21), midnight + 32 * hour);
     return true;
 }
 
