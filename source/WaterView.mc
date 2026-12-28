@@ -3,6 +3,7 @@ import Toybox.Background;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.System;
 import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
@@ -69,15 +70,30 @@ module NextReminder {
 }
 
 //! Water that fills the round screen as the day's total grows.
+//! Each frame moves on from the last one, so another drink extends the pour instead of restarting it.
 class WaterLevel extends WatchUi.Drawable {
-    private const SECONDS = 2.2;
     // Right of the total, so the stream never runs behind the number.
     private const STREAM_X = 345;
-    // Animated from 0 to 1 by the system.
-    var progress as Float = 1.0;
-    private var _from as Float = 0.0;
+    // Screen heights of stream per second.
+    private const FALL_SPEED = 3.8;
+    // The stream is cut when this little is left to rise.
+    private const LAST_PART = 0.02;
+
+    // Animated by the system only to get a new frame.
+    var tick as Float = 0.0;
+    var level as Float = 0.0;
+    var pouring as Boolean = false;
+    //! Where the stream starts and ends: 0 is the top of the screen, 1 is the water.
+    var streamTop as Float = 1.0;
+    var streamEnd as Float = 1.0;
+    // What is left of a stream that was cut just before the next drink.
+    private var _restTop as Float = 1.0;
     private var _target as Float = -1.0;
-    private var _pouring as Boolean = false;
+    private var _energy as Float = 0.0;
+    private var _phase as Float = 0.0;
+    private var _time as Float = 0.0;
+    private var _lastFrame as Number = 0;
+    private var _running as Boolean = false;
 
     function initialize() {
         Drawable.initialize({ :identifier => "water" });
@@ -88,30 +104,84 @@ class WaterLevel extends WatchUi.Drawable {
             return;
         }
         var firstTime = _target < 0;
-        _from = firstTime ? 0.0 : level();
-        _pouring = !firstTime && target > _from;
         _target = target;
-        WatchUi.cancelAllAnimations();
-        progress = 0.0;
-        WatchUi.animate(self, :progress, WatchUi.ANIM_TYPE_LINEAR, 0.0, 1.0, SECONDS, null);
+        if (firstTime || target < level) {
+            pouring = false;
+        } else if (!pouring) {
+            pouring = true;
+            _restTop = streamTop;
+            streamTop = 0.0;
+            streamEnd = 0.0;
+        }
+        wake();
     }
 
-    // The water starts to rise once the stream has reached it.
-    private function level() as Float {
-        var part = _pouring ? (progress - 0.12) / 0.75 : progress / 0.6;
-        part = part < 0.0 ? 0.0 : (part > 1.0 ? 1.0 : part);
-        return _from + (_target - _from) * part * part * (3 - 2 * part);
+    //! Also called when the screen comes back, because hidden screens get no frames.
+    function wake() as Void {
+        if (!settled() && (!_running || System.getTimer() - _lastFrame > 1500)) {
+            _lastFrame = System.getTimer();
+            nextSecond();
+        }
+    }
+
+    function nextSecond() as Void {
+        _running = !settled();
+        if (_running) {
+            WatchUi.animate(self, :tick, WatchUi.ANIM_TYPE_LINEAR, 0.0, 1.0, 1.0, method(:nextSecond));
+        }
+    }
+
+    function settled() as Boolean {
+        return level == _target && streamTop >= 1.0 && _restTop >= 1.0 && _energy == 0.0;
+    }
+
+    function step(seconds as Float) as Void {
+        _time += seconds;
+        if (pouring && streamEnd < 1.0) {
+            streamEnd = least(1.0, streamEnd + FALL_SPEED * seconds);
+        }
+        if (_restTop < 1.0) {
+            _restTop = least(1.0, _restTop + FALL_SPEED * seconds);
+        }
+        var left = _target - level;
+        if (left != 0.0 && (!pouring || streamEnd >= 1.0)) {
+            var size = left.abs();
+            var speed = least(pouring ? 0.45 : 0.8, size * 2.2);
+            var move = (speed < 0.06 ? 0.06 : speed) * seconds;
+            level = move >= size ? _target : level + (left > 0 ? move : -move);
+            _energy = least(1.0, _energy + 5 * seconds);
+        } else if (streamTop >= 1.0) {
+            _energy = _energy < 0.03 ? 0.0 : _energy * (1 - least(1.0, 3 * seconds));
+        }
+        if (_target - level <= LAST_PART) {
+            pouring = false;
+        }
+        if (!pouring && streamTop < 1.0) {
+            streamEnd = least(1.0, streamEnd + FALL_SPEED * seconds);
+            streamTop = least(1.0, streamTop + FALL_SPEED * seconds);
+        }
+        _phase += 8 * _energy * seconds;
+    }
+
+    private function least(a as Float, b as Float) as Float {
+        return a < b ? a : b;
     }
 
     function draw(dc as Graphics.Dc) as Void {
-        var current = level();
-        var full = current >= 1.0;
-        var size = dc.getWidth();
-        var surface = full ? -20.0 : size * (1.0 - current);
-        if (_pouring && !full) {
-            drawStream(dc, surface);
+        var now = System.getTimer();
+        if (!settled()) {
+            step(least(0.1, (now - _lastFrame) / 1000.0));
         }
-        if (current <= 0.0) {
+        _lastFrame = now;
+
+        var full = level >= 1.0;
+        var size = dc.getWidth();
+        var surface = full ? -20.0 : size * (1.0 - level);
+        if (!full) {
+            drawStream(dc, surface, streamTop, streamEnd);
+            drawStream(dc, surface, _restTop, 1.0);
+        }
+        if (level <= 0.0) {
             return;
         }
         dc.setColor(full ? 0x0B5C48 : 0x0B4A85, Graphics.COLOR_TRANSPARENT);
@@ -119,44 +189,43 @@ class WaterLevel extends WatchUi.Drawable {
         if (!full) {
             dc.setColor(0x1B6DB0, Graphics.COLOR_TRANSPARENT);
             dc.fillPolygon(wave(size, surface, null));
-            if (_pouring && progress > 0.12 && progress < 0.88) {
+            if (streamTop < 1.0 && streamEnd >= 1.0) {
                 drawSplash(dc, surface);
             }
         }
     }
 
-    private function drawStream(dc as Graphics.Dc, surface as Float) as Void {
-        var head = progress < 0.12 ? surface * progress / 0.12 : surface + 12;
-        var tail = progress > 0.75 ? (surface + 12) * (progress - 0.75) / 0.13 : 0.0;
-        if (tail >= head) {
+    private function drawStream(dc as Graphics.Dc, surface as Float, from as Float, to as Float) as Void {
+        if (from >= to) {
             return;
         }
+        var length = surface + 12;
         dc.setColor(0x2F8FDB, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon(stream(tail, head, 9.0));
+        dc.fillPolygon(stream(from * length, to * length, 9.0));
         dc.setColor(0x7CCBFA, Graphics.COLOR_TRANSPARENT);
-        dc.fillPolygon(stream(tail, head, 3.0));
+        dc.fillPolygon(stream(from * length, to * length, 3.0));
     }
 
-    private function stream(tail as Float, head as Float, width as Float) as Array<Graphics.Point2D> {
+    private function stream(top as Float, end as Float, width as Float) as Array<Graphics.Point2D> {
         var points = [] as Array<Graphics.Point2D>;
         for (var i = 0; i <= 8; i++) {
-            points.add([STREAM_X - width + sway(i), tail + (head - tail) * i / 8] as Graphics.Point2D);
+            points.add([STREAM_X - width + sway(i), top + (end - top) * i / 8] as Graphics.Point2D);
         }
         for (var i = 8; i >= 0; i--) {
-            points.add([STREAM_X + width + sway(i), tail + (head - tail) * i / 8] as Graphics.Point2D);
+            points.add([STREAM_X + width + sway(i), top + (end - top) * i / 8] as Graphics.Point2D);
         }
         return points;
     }
 
     private function sway(i as Number) as Float {
-        return (3 * Math.sin(i * 0.9 - progress * 40)).toFloat();
+        return (3 * Math.sin(i * 0.9 - _time * 18)).toFloat();
     }
 
     // Drops that jump out of the water where the stream lands.
     private function drawSplash(dc as Graphics.Dc, surface as Float) as Void {
         dc.setColor(0x7CCBFA, Graphics.COLOR_TRANSPARENT);
         for (var i = 0; i < 6; i++) {
-            var age = progress * 7 + i * 0.37;
+            var age = _time * 3.2 + i * 0.37;
             age -= age.toNumber();
             var side = (i % 2 == 0 ? 1 : -1) * (14 + i * 5);
             dc.fillCircle(STREAM_X + side * (0.4 + age), surface - (24 + i * 3) * 4 * age * (1 - age), 4 - (3 * age).toNumber());
@@ -167,13 +236,12 @@ class WaterLevel extends WatchUi.Drawable {
     private function wave(size as Number, surface as Float, bottom as Number?) as Array<Graphics.Point2D> {
         var points = [] as Array<Graphics.Point2D>;
         // The waves run and are higher while the water moves, then calm down.
-        var height = 7 + 8 * (1 - progress);
-        var shift = 14 * progress * (2 - progress);
+        var height = 7 + 8 * _energy;
         for (var i = 0; i <= 20; i++) {
-            points.add([size * i / 20, surface + height * Math.sin(i * 0.63 + shift)] as Graphics.Point2D);
+            points.add([size * i / 20, surface + height * Math.sin(i * 0.63 + _phase)] as Graphics.Point2D);
         }
         for (var i = 20; i >= 0; i--) {
-            points.add([size * i / 20, bottom != null ? bottom : surface + 5 + height * Math.sin(i * 0.63 + shift)] as Graphics.Point2D);
+            points.add([size * i / 20, bottom != null ? bottom : surface + 5 + height * Math.sin(i * 0.63 + _phase)] as Graphics.Point2D);
         }
         return points;
     }
@@ -193,6 +261,7 @@ class WaterView extends WatchUi.View {
     function onShow() as Void {
         // Keeps the countdown right and clears the total at midnight while the app is open.
         _timer.start(method(:refresh), 20000, true);
+        _water.wake();
     }
 
     function onHide() as Void {

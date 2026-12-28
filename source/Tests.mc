@@ -68,6 +68,41 @@ function countdownShowsMinutesOrTime(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function anotherDrinkExtendsThePour(logger as Test.Logger) as Boolean {
+    var water = new WaterLevel();
+    water.moveTo(0.0);
+    var before = 0.0;
+    // Four quick taps, 0.3 seconds apart.
+    for (var tap = 1; tap <= 4; tap++) {
+        water.moveTo(tap * 0.1);
+        Test.assert(water.pouring && (tap == 1 || (water.streamTop == 0.0 && water.streamEnd > 0.9)));
+        for (var i = 0; i < 6; i++) {
+            water.step(0.05);
+            Test.assert(water.level >= before);
+            before = water.level;
+        }
+    }
+    var frames = 0;
+    while (!water.settled() && frames < 200) {
+        water.step(0.05);
+        Test.assert(water.level >= before && water.level <= 0.4);
+        before = water.level;
+        frames++;
+    }
+    logger.debug("calm after " + frames * 0.05 + " s");
+    Test.assert(water.level == 0.4 && frames < 100);
+    // Undo during a pour stops the stream and lowers the water.
+    water.moveTo(0.8);
+    water.step(0.5);
+    water.moveTo(0.4);
+    Test.assert(!water.pouring);
+    for (frames = 0; !water.settled() && frames < 200; frames++) {
+        water.step(0.05);
+    }
+    return water.level == 0.4 && water.streamTop >= 1.0;
+}
+
+(:test)
 function dueReminderFollowsRules(logger as Test.Logger) as Boolean {
     var hour = 3600;
     var midnight = 1000000;
