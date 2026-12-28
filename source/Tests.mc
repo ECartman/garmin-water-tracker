@@ -55,6 +55,19 @@ function nextReminderFollowsRules(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function countdownShowsMinutesOrTime(logger as Test.Logger) as Boolean {
+    var midnight = 1000000;
+    var now = midnight + 10 * 3600;
+    Test.assertEqual(NextReminder.text(now + 3600, now, midnight, 8), "60 min");
+    Test.assertEqual(NextReminder.text(now + 61, now, midnight, 8), "2 min");
+    Test.assertEqual(NextReminder.text(now + 1, now, midnight, 8), "1 min");
+    Test.assertEqual(NextReminder.text(now, now, midnight, 8), "Now");
+    Test.assertEqual(NextReminder.text(null, now, midnight, 8), "Off");
+    Test.assertEqual(NextReminder.text(midnight + 32 * 3600, now, midnight, 8), Settings.label(WaterStore.START_HOUR, 8));
+    return true;
+}
+
+(:test)
 function dueReminderFollowsRules(logger as Test.Logger) as Boolean {
     var hour = 3600;
     var midnight = 1000000;

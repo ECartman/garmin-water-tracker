@@ -1,7 +1,9 @@
 import Toybox.Attention;
+import Toybox.Background;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.Time;
 import Toybox.Timer;
 import Toybox.WatchUi;
 
@@ -41,9 +43,29 @@ module Layout {
     const GLASS_TOP = 54;
     const GLASS_BOTTOM = 43;
     const GLASS_RIM = 9;
-    const TOOL_Y = 402;
-    const UNDO_X = 180;
-    const SETTINGS_X = 274;
+    const TOOL_Y = 388;
+    const UNDO_X = 130;
+    const SETTINGS_X = 324;
+    // Touches between the two tools hit the reminder countdown, which does nothing.
+    const TOOL_REACH = 46;
+}
+
+module NextReminder {
+    //! Minutes until today's next reminder, or the clock time when it is tomorrow.
+    function text(next as Number?, now as Number, midnight as Number, startHour as Number) as String {
+        if (next == null) {
+            return "Off";
+        }
+        if (next >= midnight + Reminders.DAY) {
+            return Settings.label(WaterStore.START_HOUR, startHour);
+        }
+        return next <= now ? "Now" : (next - now + 59) / 60 + " min";
+    }
+
+    function registered() as Number? {
+        var time = WaterStore.remindersOn() ? Background.getTemporalEventRegisteredTime() : null;
+        return time instanceof Time.Moment ? time.value() : null;
+    }
 }
 
 //! Water that fills the round screen as the day's total grows.
@@ -169,8 +191,8 @@ class WaterView extends WatchUi.View {
     }
 
     function onShow() as Void {
-        // Redraw every minute so the total clears at midnight while the app is open.
-        _timer.start(method(:refresh), 60000, true);
+        // Keeps the countdown right and clears the total at midnight while the app is open.
+        _timer.start(method(:refresh), 20000, true);
     }
 
     function onHide() as Void {
@@ -211,6 +233,7 @@ class WaterView extends WatchUi.View {
             dc.drawText(x, y + Layout.LABEL_OFFSET[i], Graphics.FONT_TINY, "+" + Layout.AMOUNTS[i], CENTERED);
         }
         drawTools(dc, total > 0);
+        drawNextReminder(dc);
         if (getSyncer().promptDue && !Tokens.needsCode()) {
             // A new screen cannot be opened while this one is being drawn.
             _promptTimer.start(method(:openPrompt), 50, false);
@@ -274,6 +297,18 @@ class WaterView extends WatchUi.View {
         dc.drawText(Layout.CENTER, 48, Graphics.FONT_XTINY, text, CENTERED);
     }
 
+    private function drawNextReminder(dc as Graphics.Dc) as Void {
+        var x = Layout.CENTER;
+        var y = 380;
+        dc.setColor(SOFT, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y - 4, 7);
+        dc.fillRectangle(x - 7, y - 4, 15, 8);
+        dc.fillRoundedRectangle(x - 11, y + 3, 23, 3, 1);
+        dc.fillCircle(x, y + 8, 3);
+        dc.drawText(x, 409, Graphics.FONT_XTINY, NextReminder.text(NextReminder.registered(), Time.now().value(),
+            Time.today().value(), WaterStore.startHour()), CENTERED);
+    }
+
     private function drawTools(dc as Graphics.Dc, canUndo as Boolean) as Void {
         var y = Layout.TOOL_Y;
         dc.setColor(0x14283A, Graphics.COLOR_TRANSPARENT);
@@ -306,9 +341,9 @@ class WaterDelegate extends WatchUi.BehaviorDelegate {
         var y = point[1];
         if (y >= 212 && y <= 356) {
             Drinks.add(Layout.AMOUNTS[x < 164 ? 0 : (x < 290 ? 1 : 2)]);
-        } else if (y > 356 && x < Layout.CENTER) {
+        } else if (y > 356 && (x - Layout.UNDO_X).abs() <= Layout.TOOL_REACH) {
             Drinks.undo();
-        } else if (y > 356) {
+        } else if (y > 356 && (x - Layout.SETTINGS_X).abs() <= Layout.TOOL_REACH) {
             Settings.open();
         } else if (y < 90 && Tokens.needsCode()) {
             Pairing.open();
