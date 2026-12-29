@@ -15,7 +15,7 @@ module Log {
 
     function enabled() as Boolean {
         if (_on == null) {
-            _on = Application.Storage.getValue(ENABLED) != null;
+            _on = Store.get(ENABLED) != null;
         }
         return _on as Boolean;
     }
@@ -23,14 +23,14 @@ module Log {
     //! Both changes are logged, so a file that is read later shows if it was still being written.
     function enable(on as Boolean) as Void {
         if (on) {
-            Application.Storage.setValue(ENABLED, true);
+            Store.set(ENABLED, true);
             _on = true;
             add("LOGS ON " + stamp());
             flush();
         } else {
             add("LOGS OFF " + stamp());
             flush();
-            Application.Storage.deleteValue(ENABLED);
+            Store.remove(ENABLED);
             _on = false;
         }
     }
@@ -64,17 +64,17 @@ module Log {
         if (all.size() > MAX_LINES) {
             all = all.slice(all.size() - MAX_LINES, null);
         }
-        Application.Storage.setValue(LINES, all as Array<Application.Storage.ValueType>);
+        Store.set(LINES, all as Array<Application.Storage.ValueType>);
     }
 
     function lines() as Array<String> {
-        var saved = Application.Storage.getValue(LINES);
+        var saved = Store.get(LINES);
         return saved instanceof Array ? saved as Array<String> : [] as Array<String>;
     }
 
     function clear() as Void {
         _waiting = [] as Array<String>;
-        Application.Storage.deleteValue(LINES);
+        Store.remove(LINES);
         if (enabled()) {
             // Only for the file, which keeps its older lines.
             System.println("LOGS CLEARED on the watch " + stamp());

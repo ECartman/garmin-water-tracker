@@ -170,7 +170,7 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :disconnect) {
             WatchUi.pushView(new WatchUi.Confirmation("Stop syncing to Garmin?"), new DisconnectDelegate(), WatchUi.SLIDE_LEFT);
         } else if (item instanceof WatchUi.ToggleMenuItem) {
-            Application.Storage.setValue(id as String, item.isEnabled());
+            Store.set(id as String, item.isEnabled());
             Reminders.schedule();
             if (_summary != null) {
                 _summary.setSubLabel(Settings.reminderSummary());
@@ -212,7 +212,7 @@ class ChoiceDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var value = item.getId() as Number;
         var changed = value != Settings.current(_key);
-        Application.Storage.setValue(_key, value);
+        Store.set(_key, value);
         if (changed && _key.equals(WaterStore.GOAL)) {
             getSyncer().goalChanged();
         }

@@ -82,10 +82,10 @@ module Vault {
 
     //! Ties stored data to this watch, so a copied storage file alone cannot be read.
     function deviceKey() as ByteArray {
-        var salt = Application.Storage.getValue(DEVICE_SALT);
+        var salt = Store.get(DEVICE_SALT);
         if (!(salt instanceof String)) {
             salt = toBase64(Cryptography.randomBytes(32));
-            Application.Storage.setValue(DEVICE_SALT, salt);
+            Store.set(DEVICE_SALT, salt);
         }
         var identifier = System.getDeviceSettings().uniqueIdentifier;
         return hmac(fromBase64(salt as String), bytes(identifier == null ? "" : identifier));

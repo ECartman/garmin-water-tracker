@@ -4,14 +4,14 @@ import Toybox.Test;
 
 (:test)
 function defaultsAreCorrect(logger as Test.Logger) as Boolean {
-    Application.Storage.clearValues();
+    Store.clear();
     return WaterStore.goal() == 2500 && WaterStore.intervalMinutes() == 60
         && WaterStore.remindersOn() && WaterStore.total() == 0;
 }
 
 (:test)
 function addAndUndoChangeTotal(logger as Test.Logger) as Boolean {
-    Application.Storage.clearValues();
+    Store.clear();
     WaterStore.addDrink(250);
     WaterStore.addDrink(500);
     var added = WaterStore.total();
@@ -23,13 +23,13 @@ function addAndUndoChangeTotal(logger as Test.Logger) as Boolean {
 
 (:test)
 function earlierDayIsIgnored(logger as Test.Logger) as Boolean {
-    Application.Storage.clearValues();
+    Store.clear();
     WaterStore.addDrink(500);
-    Application.Storage.setValue(WaterStore.DAY, 20200101);
+    WaterStore.change(WaterStore.DAY, 20200101);
     var stale = WaterStore.total();
     WaterStore.addDrink(150);
     var fresh = WaterStore.total();
-    Application.Storage.clearValues();
+    Store.clear();
     return stale == 0 && fresh == 150;
 }
 
@@ -130,11 +130,11 @@ function vaultOpensOnlyWithRightKey(logger as Test.Logger) as Boolean {
 
 (:test)
 function loginSurvivesStorage(logger as Test.Logger) as Boolean {
-    Application.Storage.clearValues();
+    Store.clear();
     Tokens.save(new Login("client\n123\nrefresh\naccess"));
-    var stored = Application.Storage.getValue(Tokens.LOGIN) as String;
+    var stored = Store.get(Tokens.LOGIN) as String;
     var login = Tokens.load() as Login;
-    Application.Storage.clearValues();
+    Store.clear();
     return stored.find("refresh") == null && login.clientId.equals("client") && login.profileId.equals("123")
         && login.refreshToken.equals("refresh") && login.accessToken.equals("access") && Tokens.load() == null;
 }
@@ -143,7 +143,7 @@ function loginSurvivesStorage(logger as Test.Logger) as Boolean {
 function onlyGarminCanRejectLogin(logger as Test.Logger) as Boolean {
     var temporary = [-1, -2, -104, -300, -400, -1001, 0, 403, 404, 408, 429, 500, 502, 503] as Array<Number>;
     var refused = [400, 401] as Array<Number>;
-    Application.Storage.clearValues();
+    Store.clear();
     for (var i = 0; i < temporary.size(); i++) {
         var sync = new Syncer();
         sync.onRefreshed(temporary[i], null);
@@ -160,14 +160,14 @@ function onlyGarminCanRejectLogin(logger as Test.Logger) as Boolean {
         sync.start();
         Test.assert(sync.state == Syncer.SIGN_IN && !sync.promptDue);
     }
-    Application.Storage.clearValues();
+    Store.clear();
     return SyncCodes.isOffline(-104) && SyncCodes.isOffline(-300) && !SyncCodes.isOffline(503) && !SyncCodes.isOffline(-400);
 }
 
 (:test)
 function connectChangesReachTheWatch(logger as Test.Logger) as Boolean {
     var day = WaterStore.today();
-    Application.Storage.clearValues();
+    Store.clear();
     WaterStore.addDrink(500);
     var sync = new Syncer();
     // 300 ml added in Connect. Undo removes only the watch's own 500.
@@ -185,9 +185,9 @@ function connectChangesReachTheWatch(logger as Test.Logger) as Boolean {
     sync.takeOver(day - 1, { "valueInML" => 900.0, "goalInML" => 3000.0 });
     Test.assert(WaterStore.total() == 0 && WaterStore.goal() == 2800);
     // Yesterday's difference does not count today.
-    Application.Storage.setValue(WaterStore.REMOTE, [day - 1, 700] as Array<Application.Storage.ValueType>);
+    WaterStore.change(WaterStore.REMOTE, [day - 1, 700] as Array<Number>);
     Test.assert(WaterStore.total() == 250);
-    Application.Storage.clearValues();
+    Store.clear();
     return true;
 }
 
@@ -195,26 +195,26 @@ function connectChangesReachTheWatch(logger as Test.Logger) as Boolean {
 function unsentWaterIsNotLost(logger as Test.Logger) as Boolean {
     var day = WaterStore.today();
     var reply = { "valueInML" => 1000.0, "goalInML" => 2500.0 };
-    Application.Storage.clearValues();
+    Store.clear();
     WaterStore.addDrink(250);
-    Application.Storage.setValue("pending", { day => 250 } as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+    WaterStore.change("pending", { day => 250 } as Dictionary<Number, Number>);
     new Syncer().takeOver(day, reply);
     Test.assertEqual(WaterStore.total(), 1250);
     // Being sent: not in Garmin's total yet, then in it.
-    Application.Storage.deleteValue("pending");
-    Application.Storage.setValue("inFlight", [day, 250, 1000] as Array<Application.Storage.ValueType>);
+    WaterStore.change("pending", null);
+    WaterStore.change("inFlight", [day, 250, 1000] as Array<Number>);
     new Syncer().takeOver(day, reply);
     Test.assertEqual(WaterStore.total(), 1250);
     new Syncer().takeOver(day, { "valueInML" => 1250.0, "goalInML" => 2500.0 });
     Test.assertEqual(WaterStore.total(), 1250);
-    Application.Storage.clearValues();
+    Store.clear();
     return true;
 }
 
 (:test)
 function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
     var day = WaterStore.today();
-    Application.Storage.clearValues();
+    Store.clear();
     var sync = new Syncer();
     // A goal raised for today only is not saved as the normal goal.
     sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 3300.0, "baseGoalInML" => 2800.0 });
@@ -240,24 +240,48 @@ function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
     sync.takeOver(day, { "valueInML" => 750.0, "goalInML" => 2800.0 });
     Test.assert(WaterStore.total() == 750 && !sync.waterIgnored);
     // A goal chosen on the watch wins until Garmin has it.
-    Application.Storage.setValue(WaterStore.GOAL, 3000);
-    Application.Storage.setValue(WaterStore.GOAL_UNSENT, true);
+    Store.set(WaterStore.GOAL, 3000);
+    Store.set(WaterStore.GOAL_UNSENT, true);
     sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 2800.0, "baseGoalInML" => 2800.0 });
     Test.assert(WaterStore.baseGoal() == 3000 && WaterStore.goal() == 3000);
     sync.onGoalSent(400, null);
-    Test.assert(sync.goalRefused && sync.state == Syncer.WAITING && Application.Storage.getValue(WaterStore.GOAL_UNSENT) != null);
+    Test.assert(sync.goalRefused && sync.state == Syncer.WAITING && Store.get(WaterStore.GOAL_UNSENT) != null);
     // The list offers a goal that falls between the steps.
-    Application.Storage.setValue(WaterStore.GOAL, 2850);
+    Store.set(WaterStore.GOAL, 2850);
     var choices = Settings.choices(WaterStore.GOAL);
     Test.assert(choices[0] == 1000 && choices[choices.size() - 1] == 5000);
     Test.assert(choices.indexOf(2850) == choices.indexOf(2800) + 1 && choices.size() == 42);
-    Application.Storage.clearValues();
+    Store.clear();
     return true;
 }
 
 (:test)
+function stateSurvivesClosingAndUpdating(logger as Test.Logger) as Boolean {
+    var day = WaterStore.today();
+    Store.clear();
+    // What version 0.5.6 left behind: 500 ml, 250 of them not sent, and 300 from Connect.
+    Application.Storage.setValue("day", day);
+    Application.Storage.setValue("amounts", [250, 250] as Array<Application.Storage.ValueType>);
+    Application.Storage.setValue("times", [1, 2] as Array<Application.Storage.ValueType>);
+    Application.Storage.setValue("remote", [day, 300] as Array<Application.Storage.ValueType>);
+    Application.Storage.setValue("pending", { day => 250 } as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+    Store._values = {} as Dictionary<String, Object?>;
+    Test.assert(WaterStore.total() == 800 && new Syncer().state == Syncer.WAITING);
+    WaterStore.addDrink(750);
+    new Syncer().queue(750);
+    WaterStore.commit();
+    // Closed and opened again: only what was saved is left.
+    Store._values = {} as Dictionary<String, Object?>;
+    WaterStore.forget();
+    Test.assert(WaterStore.total() == 1550 && WaterStore.undo() == 750 && WaterStore.undo() == 250);
+    Test.assertEqual((WaterStore.state()["pending"] as Dictionary<Number, Number>)[day], 1000);
+    Store.clear();
+    return WaterStore.total() == 0;
+}
+
+(:test)
 function logsAreOffUntilTurnedOn(logger as Test.Logger) as Boolean {
-    Application.Storage.clearValues();
+    Store.clear();
     Log._on = null;
     Log.add("hidden");
     Log.flush();
@@ -277,7 +301,7 @@ function logsAreOffUntilTurnedOn(logger as Test.Logger) as Boolean {
     Test.assert(!Log.enabled() && lines.size() == Log.MAX_LINES && lines[59].find("LOGS OFF 20") != null && lines[58].find("line 69") != null);
     Log.clear();
     Test.assert(Log.lines().size() == 0 && Log.countText().equals("Empty"));
-    Application.Storage.clearValues();
+    Store.clear();
     return true;
 }
 

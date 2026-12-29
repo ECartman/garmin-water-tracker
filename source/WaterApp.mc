@@ -38,6 +38,8 @@ class WaterApp extends Application.AppBase {
         if (message.type == Notifications.NOTIFICATION_MESSAGE_TYPE_SELECTED
                 && amount instanceof Number && WaterStore.today().equals(message.data)) {
             Drinks.add(amount);
+            // The water screen, which normally does this, may not be open.
+            Screen.setReminder();
         }
     }
 }

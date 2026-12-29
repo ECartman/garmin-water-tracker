@@ -1,6 +1,7 @@
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 //! Measures each part of the main screen on the watch itself. Opened by a tap on the About screen.
@@ -11,21 +12,26 @@ class SpeedView extends WatchUi.View {
     private var _part as Number = 0;
     private var _started as Number = 0;
     private var _done as Boolean = false;
-    // Animated by the system only to get frames, as on the main screen.
-    private var _clock as WaterLevel = new WaterLevel();
+    private var _timer as Timer.Timer = new Timer.Timer();
 
     function initialize() {
         View.initialize();
     }
 
     function onShow() as Void {
-        nextSecond();
+        Log.add("test started");
+        _timer.start(method(:nextFrame), 50, true);
     }
 
-    function nextSecond() as Void {
-        if (!_done) {
-            WatchUi.animate(_clock, :tick, WatchUi.ANIM_TYPE_LINEAR, 0.0, 1.0, 1.0, method(:nextSecond));
+    function onHide() as Void {
+        _timer.stop();
+    }
+
+    function nextFrame() as Void {
+        if (_done) {
+            _timer.stop();
         }
+        WatchUi.requestUpdate();
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {

@@ -8,6 +8,9 @@ module WaterStore {
     const GOAL = "goal";
     // Set while Garmin Connect does not have the watch's goal yet.
     const GOAL_UNSENT = "goalUnsent";
+    // Everything that changes with a drink, kept together so that it is saved with one write:
+    // day, amounts, times, the two values below, pending and inFlight (see Sync.mc).
+    const STATE = "state";
     // [day, ml] that Garmin adds to the goal of that day, for example after an activity.
     const GOAL_RAISE = "goalRaise";
     // [day, ml] added (or removed, when negative) in Garmin Connect instead of on the watch.
@@ -25,7 +28,7 @@ module WaterStore {
     const TIMES = "times";
 
     function numberOr(key as String, fallback as Number) as Number {
-        var value = Application.Storage.getValue(key);
+        var value = Store.get(key);
         return value instanceof Number ? value : fallback;
     }
 
@@ -38,8 +41,54 @@ module WaterStore {
     function endHour() as Number { return numberOr(END_HOUR, 21); }
 
     function remindersOn() as Boolean {
-        var value = Application.Storage.getValue(REMINDERS_ON);
+        var value = Store.get(REMINDERS_ON);
         return value instanceof Boolean ? value : true;
+    }
+
+    var _state as Dictionary<String, Object>?;
+    var _dirty as Boolean = false;
+
+    function state() as Dictionary<String, Object> {
+        if (_state == null) {
+            var saved = Store.get(STATE);
+            if (saved instanceof Dictionary) {
+                _state = saved as Dictionary<String, Object>;
+            } else {
+                // Versions before 0.5.7 saved each part on its own.
+                var parts = {} as Dictionary<String, Object>;
+                var keys = [DAY, AMOUNTS, TIMES, REMOTE, GOAL_RAISE, "pending", "inFlight"] as Array<String>;
+                for (var i = 0; i < keys.size(); i++) {
+                    var value = Store.get(keys[i]);
+                    if (value != null) {
+                        parts.put(keys[i], value);
+                    }
+                }
+                _state = parts;
+            }
+        }
+        return _state as Dictionary<String, Object>;
+    }
+
+    //! Changes the state in memory. Call commit when the change is complete.
+    function change(key as String, value as Object?) as Void {
+        if (value == null) {
+            state().remove(key);
+        } else {
+            state().put(key, value);
+        }
+        _dirty = true;
+    }
+
+    function commit() as Void {
+        if (_dirty) {
+            _dirty = false;
+            Store.set(STATE, state());
+        }
+    }
+
+    function forget() as Void {
+        _state = null;
+        _dirty = false;
     }
 
     function today() as Number {
@@ -48,24 +97,23 @@ module WaterStore {
     }
 
     function todayList(key as String) as Array<Number> {
-        if (numberOr(DAY, 0) != today()) {
+        var day = state()[DAY];
+        if (!(day instanceof Number) || day != today()) {
             return [] as Array<Number>;
         }
-        var list = Application.Storage.getValue(key);
+        var list = state()[key];
         return list instanceof Array ? list as Array<Number> : [] as Array<Number>;
     }
 
     function amountToday(key as String) as Number {
-        var item = Application.Storage.getValue(key);
+        var item = state()[key];
         return item instanceof Array && item[0] == today() ? item[1] as Number : 0;
     }
 
     function setAmountToday(key as String, amount as Number) as Void {
-        // Saving is slow on the watch.
-        if (amount == amountToday(key)) {
-            return;
+        if (amount != amountToday(key)) {
+            change(key, [today(), amount] as Array<Number>);
         }
-        Application.Storage.setValue(key, [today(), amount] as Array<Application.Storage.ValueType>);
     }
 
     function total() as Number {
@@ -88,9 +136,9 @@ module WaterStore {
     }
 
     function save(amounts as Array<Number>, times as Array<Number>) as Void {
-        Application.Storage.setValue(DAY, today());
-        Application.Storage.setValue(AMOUNTS, amounts as Array<Application.Storage.ValueType>);
-        Application.Storage.setValue(TIMES, times as Array<Application.Storage.ValueType>);
+        change(DAY, today());
+        change(AMOUNTS, amounts);
+        change(TIMES, times);
     }
 
     function addDrink(amount as Number) as Void {
@@ -117,7 +165,7 @@ module WaterStore {
             return false;
         }
         if (!keepBase && base != baseGoal()) {
-            Application.Storage.setValue(GOAL, base);
+            Store.set(GOAL, base);
         }
         setAmountToday(GOAL_RAISE, forToday > base && forToday <= 2 * MAX_GOAL ? forToday - base : 0);
         return true;

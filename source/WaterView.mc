@@ -14,6 +14,16 @@ module Screen {
     var stale as Boolean = true;
     // The water is moving, so slow work should wait.
     var moving as Boolean = false;
+    // The next reminder must be set again, once the water is calm.
+    var reminderDue as Boolean = false;
+
+    function setReminder() as Void {
+        if (reminderDue) {
+            reminderDue = false;
+            Reminders.schedule();
+            changed();
+        }
+    }
 
     function changed() as Void {
         stale = true;
@@ -52,20 +62,21 @@ module Speed {
 module Drinks {
     function add(amount as Number) as Void {
         WaterStore.addDrink(amount);
-        changed();
         getSyncer().queue(amount);
+        changed();
     }
 
     function undo() as Void {
         var amount = WaterStore.undo();
         if (amount != 0) {
-            changed();
             getSyncer().queue(-amount);
+            changed();
         }
     }
 
     function changed() as Void {
-        Reminders.schedule();
+        WaterStore.commit();
+        Screen.reminderDue = true;
         Attention.vibrate([new Attention.VibeProfile(50, 100)] as Array<Attention.VibeProfile>);
         Screen.changed();
     }
@@ -136,8 +147,6 @@ class WaterLevel extends WatchUi.Drawable {
     // The stream lands in the middle of the surface, not at its front.
     private const LANDING = 24;
 
-    // Animated by the system only to get a new frame.
-    var tick as Float = 0.0;
     var level as Float = 0.0;
     var pouring as Boolean = false;
     //! Where the stream starts and ends: 0 is the top of the screen, 1 is the water.
@@ -152,7 +161,6 @@ class WaterLevel extends WatchUi.Drawable {
     private var _body as Graphics.BitmapType?;
     private var _time as Float = 0.0;
     private var _lastFrame as Number = 0;
-    private var _running as Boolean = false;
 
     function initialize() {
         Drawable.initialize({ :identifier => "water" });
@@ -177,18 +185,11 @@ class WaterLevel extends WatchUi.Drawable {
 
     //! Also called when the screen comes back, because hidden screens get no frames.
     function wake() as Void {
-        if (!settled() && (!_running || System.getTimer() - _lastFrame > 1500)) {
+        if (!settled() && (!Screen.moving || System.getTimer() - _lastFrame > 1500)) {
             _lastFrame = System.getTimer();
             Speed.reset();
-            nextSecond();
         }
-    }
-
-    function nextSecond() as Void {
-        _running = !settled();
-        if (_running) {
-            WatchUi.animate(self, :tick, WatchUi.ANIM_TYPE_LINEAR, 0.0, 1.0, 1.0, method(:nextSecond));
-        }
+        Screen.moving = !settled();
     }
 
     function settled() as Boolean {
@@ -415,6 +416,10 @@ class WaterView extends WatchUi.View {
     private const CENTERED = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
     private const SOFT = 0xD5E6F5;
     private var _timer as Timer.Timer = new Timer.Timer();
+    // The shortest time that watches allow for a timer. WatchUi.animate gives only 10 frames per second.
+    private const FRAME_MS = 50;
+    private var _pace as Number = 0;
+    private var _ready as Boolean = false;
     private var _promptTimer as Timer.Timer = new Timer.Timer();
     private var _water as WaterLevel = new WaterLevel();
     private var _buttons as Graphics.BufferedBitmap?;
@@ -440,14 +445,16 @@ class WaterView extends WatchUi.View {
 
     function onShow() as Void {
         // Keeps the countdown right and clears the total at midnight while the app is open.
-        _timer.start(method(:prepare), 60, true);
+        _pace = 0;
         Screen.changed();
         _water.wake();
+        setPace();
     }
 
     function onHide() as Void {
-        Log.flush();
         _timer.stop();
+        Screen.setReminder();
+        Log.flush();
         _promptTimer.stop();
     }
 
@@ -457,19 +464,29 @@ class WaterView extends WatchUi.View {
         }
     }
 
-    //! Unpacks the wave pictures one by one, then goes over to the slow refresh.
-    function prepare() as Void {
-        if (!_water.loadNext()) {
+    // One timer for everything: fast while the water moves, then for the waiting work, then slow.
+    private function setPace() as Void {
+        var pace = Screen.moving ? FRAME_MS : Screen.reminderDue || !_ready ? 100 : 20000;
+        if (pace != _pace) {
+            _pace = pace;
             _timer.stop();
-            _timer.start(method(:refresh), 20000, true);
+            _timer.start(method(:onTimer), pace, true);
         }
     }
 
-    function refresh() as Void {
-        if (!Screen.moving) {
+    function onTimer() as Void {
+        if (Screen.moving) {
+            WatchUi.requestUpdate();
+        } else if (Screen.reminderDue) {
+            Screen.setReminder();
+        } else if (!_ready) {
+            // Unpacks one wave picture at a time.
+            _ready = !_water.loadNext();
+        } else {
             Log.flush();
+            Screen.changed();
         }
-        Screen.changed();
+        setPace();
     }
 
     //! Runs one part of the speed test. Returns null after the last one.
@@ -502,7 +519,7 @@ class WaterView extends WatchUi.View {
                 Screen.stale = true;
                 readValues();
             } else if (part == 11) {
-                Application.Storage.setValue("speedTest", started);
+                Store.set("speedTest", started);
             } else if (part == 12) {
                 _water.unpackAgain();
             } else {
@@ -510,7 +527,7 @@ class WaterView extends WatchUi.View {
             }
         }
         var time = (System.getTimer() - started) / times;
-        Application.Storage.deleteValue("speedTest");
+        Store.remove("speedTest");
         return names[part] + " " + time;
     }
 
@@ -535,6 +552,8 @@ class WaterView extends WatchUi.View {
         dc.setAntiAlias(true);
         _water.moveTo(total >= goal ? 1.0 : total.toFloat() / goal);
         _water.draw(dc);
+
+        setPace();
 
         drawLabel(dc, 0, _status, _statusColor);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

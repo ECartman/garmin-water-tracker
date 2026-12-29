@@ -68,27 +68,27 @@ class Syncer {
     }
 
     private function pendingDays() as Dictionary<Number, Number> {
-        var pending = Application.Storage.getValue(PENDING);
+        var pending = WaterStore.state()[PENDING];
         return pending instanceof Dictionary ? pending as Dictionary<Number, Number> : {} as Dictionary<Number, Number>;
     }
 
     private function inFlight() as Array<Number>? {
-        var item = Application.Storage.getValue(IN_FLIGHT);
+        var item = WaterStore.state()[IN_FLIGHT];
         return item instanceof Array ? item as Array<Number> : null;
     }
 
     private function setInFlight(item as Array<Number>) as Void {
-        Application.Storage.setValue(IN_FLIGHT, item as Array<Application.Storage.ValueType>);
+        WaterStore.change(IN_FLIGHT, item);
     }
 
     private function goalUnsent() as Boolean {
-        return Application.Storage.getValue(WaterStore.GOAL_UNSENT) != null;
+        return Store.get(WaterStore.GOAL_UNSENT) != null;
     }
 
     function goalChanged() as Void {
         // Before pairing, Garmin's goal is the one to keep.
         if (Tokens.paired()) {
-            Application.Storage.setValue(WaterStore.GOAL_UNSENT, true);
+            Store.set(WaterStore.GOAL_UNSENT, true);
             start();
         }
     }
@@ -111,14 +111,14 @@ class Syncer {
         } else {
             pending.put(day, total);
         }
-        Application.Storage.setValue(PENDING, pending as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+        WaterStore.change(PENDING, pending);
     }
 
     // A change that never left the watch can still be cancelled by an undo.
     private function takeBackUnsent() as Void {
         var item = inFlight();
         if (item != null && item[2] < 0) {
-            Application.Storage.deleteValue(IN_FLIGHT);
+            WaterStore.change(IN_FLIGHT, null);
             addPending(item[0], item[1]);
         }
     }
@@ -191,9 +191,9 @@ class Syncer {
         forgetLogin();
         _timer.stop();
         _settling = false;
-        Application.Storage.deleteValue(PENDING);
-        Application.Storage.deleteValue(IN_FLIGHT);
-        Application.Storage.deleteValue(WaterStore.GOAL_UNSENT);
+        WaterStore.change(PENDING, null);
+        WaterStore.change(IN_FLIGHT, null);
+        Store.remove(WaterStore.GOAL_UNSENT);
         finish(IDLE);
     }
 
@@ -214,6 +214,7 @@ class Syncer {
             Log.add((result == IDLE ? "sync ok " : "sync stopped ") + (System.getTimer() - _startedAt) + " ms");
         }
         state = result;
+        WaterStore.commit();
         Screen.changed();
     }
 
@@ -239,7 +240,7 @@ class Syncer {
             var day = days[0] as Number;
             setInFlight([day, pending[day] as Number, -1] as Array<Number>);
             pending.remove(day);
-            Application.Storage.setValue(PENDING, pending as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+            WaterStore.change(PENDING, pending);
             _sends = 0;
         }
         readDay((inFlight() as Array<Number>)[0]);
@@ -279,7 +280,8 @@ class Syncer {
             return;
         }
         if (arrived(item, total)) {
-            Application.Storage.deleteValue(IN_FLIGHT);
+            WaterStore.change(IN_FLIGHT, null);
+            WaterStore.commit();
             next();
             return;
         }
@@ -290,6 +292,8 @@ class Syncer {
         _sends++;
         item[2] = total;
         setInFlight(item);
+        // Must be saved before sending, or a lost reply could not be told apart from a lost request.
+        WaterStore.commit();
         send(item);
     }
 
@@ -359,7 +363,7 @@ class Syncer {
         }
         _goalSentAt = Time.now().value();
         if (WaterStore.baseGoal() == _goalSending) {
-            Application.Storage.deleteValue(WaterStore.GOAL_UNSENT);
+            Store.remove(WaterStore.GOAL_UNSENT);
         }
         next();
     }
@@ -390,7 +394,7 @@ class Syncer {
         if (code >= 200 && code < 300) {
             var item = inFlight() as Array<Number>;
             _lastSent = [item[0], item[2], item[1], Time.now().value()] as Array<Number>;
-            Application.Storage.deleteValue(IN_FLIGHT);
+            WaterStore.change(IN_FLIGHT, null);
             next();
         } else if (code <= -300) {
             // The drink may have arrived even though the reply did not.

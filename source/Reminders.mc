@@ -44,7 +44,8 @@ module Reminders {
             return;
         }
         var lastDrink = WaterStore.lastDrinkTime();
-        var lastReminder = WaterStore.numberOr(WaterStore.LAST_REMINDER, 0);
+        var saved = Store.getFresh(WaterStore.LAST_REMINDER);
+        var lastReminder = saved instanceof Number ? saved : 0;
         var next = nextTime(Time.now().value(), Time.today().value(),
             lastDrink > lastReminder ? lastDrink : lastReminder,
             WaterStore.total() >= WaterStore.goal(), WaterStore.intervalMinutes() * 60,
@@ -83,7 +84,7 @@ class ReminderService extends System.ServiceDelegate {
                 WaterStore.total() >= WaterStore.goal(), WaterStore.intervalMinutes() * 60,
                 WaterStore.startHour(), WaterStore.endHour())) {
             Reminders.show();
-            Application.Storage.setValue(WaterStore.LAST_REMINDER, now);
+            Store.set(WaterStore.LAST_REMINDER, now);
         }
         Reminders.schedule();
         Background.exit(null);
