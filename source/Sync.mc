@@ -57,6 +57,7 @@ class Syncer {
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _settling as Boolean = false;
     private var _waits as Number = 0;
+    private var _startedAt as Number = 0;
 
     function initialize() {
         if (Tokens.paired() && Tokens.rejected()) {
@@ -171,6 +172,7 @@ class Syncer {
         _refreshed = false;
         _sends = 0;
         state = BUSY;
+        _startedAt = System.getTimer();
         next();
     }
 
@@ -208,6 +210,9 @@ class Syncer {
     }
 
     private function finish(result as State) as Void {
+        if (state == BUSY) {
+            Log.add((result == IDLE ? "sync ok " : "sync stopped ") + (System.getTimer() - _startedAt) + " ms");
+        }
         state = result;
         Screen.changed();
     }
@@ -341,6 +346,7 @@ class Syncer {
 
     function onGoalSent(code as Number, data as Dictionary or String or Null) as Void {
         if (code < 200 || code >= 300) {
+            Log.add("goal code " + code);
             goalRefused = code >= 400 && code < 500 && code != 401 && code != 403 && code != 429;
             onFailure(code);
             return;
@@ -395,7 +401,7 @@ class Syncer {
     }
 
     private function onFailure(code as Number) as Void {
-        System.println("sync code " + code);
+        Log.add("sync code " + code);
         if (code != 401) {
             wait(code);
         } else if (_refreshed) {
@@ -421,12 +427,13 @@ class Syncer {
             if (data["refresh_token"] instanceof String) {
                 login.refreshToken = data["refresh_token"] as String;
             }
+            Log.add("login renewed");
             // Garmin may cancel the old refresh token, so keep the new one before anything else.
             Tokens.save(login);
             next();
             return;
         }
-        System.println("refresh code " + code);
+        Log.add("login renewal code " + code);
         if (SyncCodes.isLoginRejected(code)) {
             reject();
         } else {

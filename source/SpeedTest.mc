@@ -45,6 +45,10 @@ class SpeedView extends WatchUi.View {
                 _part++;
                 if (line == null) {
                     _done = true;
+                    for (var i = 0; i < _lines.size(); i++) {
+                        Log.add("test " + _lines[i]);
+                    }
+                    Log.flush();
                 } else {
                     _lines.add(line);
                 }

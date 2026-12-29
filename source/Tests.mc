@@ -256,6 +256,30 @@ function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
 }
 
 (:test)
+function logsAreOffUntilTurnedOn(logger as Test.Logger) as Boolean {
+    Application.Storage.clearValues();
+    Log._on = null;
+    Log.add("hidden");
+    Log.flush();
+    Test.assert(!Log.enabled() && Log.lines().size() == 0);
+    Log.enable(true);
+    for (var i = 0; i < 70; i++) {
+        Log.add("line " + i);
+    }
+    Log.flush();
+    var lines = Log.lines();
+    Test.assert(lines.size() == Log.MAX_LINES && lines[59].find("line 69") != null && lines[0].find("line 10") != null);
+    Log.enable(false);
+    Log.add("hidden");
+    Log.flush();
+    Test.assert(!Log.enabled() && Log.lines().size() == Log.MAX_LINES);
+    Log.clear();
+    Test.assert(Log.lines().size() == 0 && Log.countText().equals("Empty"));
+    Application.Storage.clearValues();
+    return true;
+}
+
+(:test)
 function reminderAcceptsThreeActions(logger as Test.Logger) as Boolean {
     Reminders.show();
     return true;

@@ -26,6 +26,12 @@ class MenuIcon extends WatchUi.Drawable {
             dc.fillRectangle(x - 12, y - 4, 24, 14);
             dc.fillRoundedRectangle(x - 17, y + 8, 34, 5, 2);
             dc.fillCircle(x, y + 16, 4);
+        } else if (_kind == :logs) {
+            dc.fillRoundedRectangle(x - 14, y - 18, 28, 36, 4);
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            for (var i = -1; i <= 1; i++) {
+                dc.fillRectangle(x - 8, y + i * 9 - 1, 16, 3);
+            }
         } else if (_kind == :about) {
             dc.fillCircle(x, y, 18);
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
@@ -70,6 +76,7 @@ module Settings {
         } else if (Tokens.needsCode()) {
             addIcon(menu, "Garmin sync", "Enter code", :pair, :sync);
         }
+        addIcon(menu, "Logs", Log.enabled() ? "On" : "Off", :logs, :logs);
         addIcon(menu, "About", About.VERSION, :about, :about);
         WatchUi.pushView(menu, new SettingsDelegate(null), WatchUi.SLIDE_LEFT);
     }
@@ -153,6 +160,8 @@ class SettingsDelegate extends WatchUi.Menu2InputDelegate {
         var id = item.getId();
         if (id == :reminders) {
             Settings.openReminders(item);
+        } else if (id == :logs) {
+            Log.open(item);
         } else if (id == :about) {
             About.open();
         } else if (id == :pair) {

@@ -23,6 +23,7 @@ class WaterApp extends Application.AppBase {
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         Notifications.registerForNotificationMessages(method(:onNotification));
+        Log.add("open " + About.VERSION + " build " + About.BUILD);
         Reminders.schedule();
         getSyncer().start();
         var view = new WaterView();

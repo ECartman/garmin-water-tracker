@@ -242,6 +242,9 @@ class WaterLevel extends WatchUi.Drawable {
             }
         }
         _lastFrame = now;
+        if (Screen.moving && settled()) {
+            Log.add("pour " + Speed.text());
+        }
         Screen.moving = !settled();
 
         var full = level >= 1.0;
@@ -443,6 +446,7 @@ class WaterView extends WatchUi.View {
     }
 
     function onHide() as Void {
+        Log.flush();
         _timer.stop();
         _promptTimer.stop();
     }
@@ -462,6 +466,9 @@ class WaterView extends WatchUi.View {
     }
 
     function refresh() as Void {
+        if (!Screen.moving) {
+            Log.flush();
+        }
         Screen.changed();
     }
 
