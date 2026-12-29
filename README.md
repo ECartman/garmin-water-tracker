@@ -256,7 +256,6 @@ out on all devices. Then run `update-login.cmd` again.
 | `source-live`, `resources-sync` | Real Garmin addresses and the login file |
 | `source-mock`, `resources-mock` | Local test server addresses and a **fake** login |
 | `tools` | Python scripts |
-| `NOTES.md` | Detailed notes, test results and known limits |
 
 - **Test without a Garmin account:** compile with `-f mock.jungle`, start
   `python tools\mock_garmin.py`, and run the app in the simulator. The pairing code of the
