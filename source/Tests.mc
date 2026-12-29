@@ -263,6 +263,7 @@ function logsAreOffUntilTurnedOn(logger as Test.Logger) as Boolean {
     Log.flush();
     Test.assert(!Log.enabled() && Log.lines().size() == 0);
     Log.enable(true);
+    Test.assert(Log.lines().size() == 1 && Log.lines()[0].find("LOGS ON 20") != null);
     for (var i = 0; i < 70; i++) {
         Log.add("line " + i);
     }
@@ -272,7 +273,8 @@ function logsAreOffUntilTurnedOn(logger as Test.Logger) as Boolean {
     Log.enable(false);
     Log.add("hidden");
     Log.flush();
-    Test.assert(!Log.enabled() && Log.lines().size() == Log.MAX_LINES);
+    lines = Log.lines();
+    Test.assert(!Log.enabled() && lines.size() == Log.MAX_LINES && lines[59].find("LOGS OFF 20") != null && lines[58].find("line 69") != null);
     Log.clear();
     Test.assert(Log.lines().size() == 0 && Log.countText().equals("Empty"));
     Application.Storage.clearValues();

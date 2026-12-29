@@ -20,16 +20,26 @@ module Log {
         return _on as Boolean;
     }
 
+    //! Both changes are logged, so a file that is read later shows if it was still being written.
     function enable(on as Boolean) as Void {
         if (on) {
             Application.Storage.setValue(ENABLED, true);
             _on = true;
-            add("Version " + About.VERSION + " build " + About.BUILD);
+            add("LOGS ON " + stamp());
+            flush();
         } else {
+            add("LOGS OFF " + stamp());
             flush();
             Application.Storage.deleteValue(ENABLED);
             _on = false;
         }
+    }
+
+    //! The date and the version, for lines that must make sense on their own.
+    function stamp() as String {
+        var day = WaterStore.today();
+        return Lang.format("$1$-$2$-$3$ v$4$ b$5$", [day / 10000, (day / 100 % 100).format("%02d"), (day % 100).format("%02d"),
+            About.VERSION, About.BUILD]);
     }
 
     //! Kept in memory until flush, because saving would disturb the animation.
@@ -65,6 +75,10 @@ module Log {
     function clear() as Void {
         _waiting = [] as Array<String>;
         Application.Storage.deleteValue(LINES);
+        if (enabled()) {
+            // Only for the file, which keeps its older lines.
+            System.println("LOGS CLEARED on the watch " + stamp());
+        }
     }
 
     function countText() as String {
@@ -106,7 +120,6 @@ class LogsDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         if (item instanceof WatchUi.ToggleMenuItem) {
             Log.enable(item.isEnabled());
-            Log.flush();
             _view.setSubLabel(Log.countText());
             _parent.setSubLabel(item.isEnabled() ? "On" : "Off");
         } else if (item.getId() == :clear) {
