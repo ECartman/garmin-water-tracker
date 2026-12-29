@@ -418,6 +418,10 @@ class WaterView extends WatchUi.View {
                 text = "Sign in again";
             } else if (state == Syncer.WAITING) {
                 text = getSyncer().offline ? "No connection" : getSyncer().goalRefused ? "Goal not synced" : "Not synced";
+            } else if (state == Syncer.IDLE && getSyncer().waterIgnored) {
+                text = "Check water";
+            } else if (state == Syncer.IDLE && getSyncer().goalIgnored) {
+                text = "Check goal";
             } else {
                 text = state == Syncer.BUSY ? "Syncing" : "Synced";
                 color = SOFT;

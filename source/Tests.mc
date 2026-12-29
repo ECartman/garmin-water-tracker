@@ -224,6 +224,21 @@ function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
     sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 80000.0 });
     sync.takeOver(day, { "valueInML" => 0.0 });
     Test.assertEqual(WaterStore.baseGoal(), 2800);
+    // The limits themselves are allowed, one step outside is not.
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 1000.0 });
+    Test.assert(WaterStore.baseGoal() == 1000 && !sync.goalIgnored);
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 999.0 });
+    Test.assert(WaterStore.baseGoal() == 1000 && sync.goalIgnored);
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 10000.0 });
+    Test.assert(WaterStore.baseGoal() == 10000 && !sync.goalIgnored);
+    sync.takeOver(day, { "valueInML" => 0.0, "goalInML" => 10001.0 });
+    Test.assert(WaterStore.baseGoal() == 10000 && sync.goalIgnored);
+    // A total without sense leaves the watch's total alone.
+    WaterStore.addDrink(250);
+    sync.takeOver(day, { "valueInML" => 50000.0, "goalInML" => 2800.0 });
+    Test.assert(WaterStore.total() == 250 && sync.waterIgnored && !sync.goalIgnored);
+    sync.takeOver(day, { "valueInML" => 750.0, "goalInML" => 2800.0 });
+    Test.assert(WaterStore.total() == 750 && !sync.waterIgnored);
     // A goal chosen on the watch wins until Garmin has it.
     Application.Storage.setValue(WaterStore.GOAL, 3000);
     Application.Storage.setValue(WaterStore.GOAL_UNSENT, true);
@@ -234,6 +249,7 @@ function goalSyncKeepsTheRightGoal(logger as Test.Logger) as Boolean {
     // The list offers a goal that falls between the steps.
     Application.Storage.setValue(WaterStore.GOAL, 2850);
     var choices = Settings.choices(WaterStore.GOAL);
+    Test.assert(choices[0] == 1000 && choices[choices.size() - 1] == 5000);
     Test.assert(choices.indexOf(2850) == choices.indexOf(2800) + 1 && choices.size() == 42);
     Application.Storage.clearValues();
     return true;

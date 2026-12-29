@@ -90,7 +90,7 @@ module Settings {
         if (key.equals(WaterStore.INTERVAL_MINUTES)) {
             return [30, 45, 60, 90, 120, 180, 240] as Array<Number>;
         }
-        var first = 1000;
+        var first = WaterStore.MIN_GOAL;
         var last = 5000;
         var step = 100;
         if (key.equals(WaterStore.START_HOUR)) {
@@ -103,11 +103,8 @@ module Settings {
             step = 1;
         }
         var values = [] as Array<Number>;
-        // A goal set in Garmin Connect can fall between the steps or outside them.
+        // A goal set in Garmin Connect can fall between the steps or above them.
         var now = current(key);
-        if (now < first) {
-            values.add(now);
-        }
         for (var value = first; value <= last; value += step) {
             values.add(value);
             if (now > value && (now < value + step || value == last)) {

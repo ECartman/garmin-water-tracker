@@ -39,6 +39,9 @@ class Syncer {
     var promptDue as Boolean = false;
     //! Garmin answered, but did not take the goal.
     var goalRefused as Boolean = false;
+    //! Garmin's own values made no sense, so the watch did not take them.
+    var goalIgnored as Boolean = false;
+    var waterIgnored as Boolean = false;
     private var _login as Login?;
     private var _readDay as Number = 0;
     private var _pulled as Boolean = false;
@@ -287,11 +290,12 @@ class Syncer {
         if (item != null && item[0] == day && !arrived(item, total)) {
             unsent += item[1];
         }
-        WaterStore.matchTotal(total + unsent);
+        waterIgnored = !WaterStore.matchTotal(total + unsent);
 
         var goal = whole(data["goalInML"]);
         var base = data["baseGoalInML"] == null ? goal : whole(data["baseGoalInML"]);
-        WaterStore.matchGoal(base, goal, goalUnsent() || now - _goalSentAt < STALE_SECONDS);
+        var keepBase = goalUnsent() || now - _goalSentAt < STALE_SECONDS;
+        goalIgnored = !WaterStore.matchGoal(base, goal, keepBase) && base != 0 && !keepBase;
         // The goal may be reached now, or not any more.
         Reminders.schedule();
         return total;

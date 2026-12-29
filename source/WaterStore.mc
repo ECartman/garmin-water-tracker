@@ -12,8 +12,9 @@ module WaterStore {
     const GOAL_RAISE = "goalRaise";
     // [day, ml] added (or removed, when negative) in Garmin Connect instead of on the watch.
     const REMOTE = "remote";
-    const MIN_GOAL = 500;
+    const MIN_GOAL = 1000;
     const MAX_GOAL = 10000;
+    const MAX_TOTAL = 20000;
     const REMINDERS_ON = "remindersOn";
     const INTERVAL_MINUTES = "intervalMinutes";
     const START_HOUR = "startHour";
@@ -97,19 +98,25 @@ module WaterStore {
     }
 
     //! Makes today's total equal to Garmin's without touching the watch's own drinks.
-    function matchTotal(wanted as Number) as Void {
+    //! Returns false for a total that makes no sense, which is ignored.
+    function matchTotal(wanted as Number) as Boolean {
+        if (wanted > MAX_TOTAL) {
+            return false;
+        }
         setAmountToday(REMOTE, (wanted < 0 ? 0 : wanted) - ownTotal());
+        return true;
     }
 
-    //! Takes over Garmin's goal. Values that make no sense are ignored.
-    function matchGoal(base as Number, forToday as Number, keepBase as Boolean) as Void {
+    //! Takes over Garmin's goal. Returns false for a goal outside the limits, which is ignored.
+    function matchGoal(base as Number, forToday as Number, keepBase as Boolean) as Boolean {
         if (base < MIN_GOAL || base > MAX_GOAL) {
-            return;
+            return false;
         }
         if (!keepBase) {
             Application.Storage.setValue(GOAL, base);
         }
         setAmountToday(GOAL_RAISE, forToday > base && forToday <= 2 * MAX_GOAL ? forToday - base : 0);
+        return true;
     }
 
     function canUndo() as Boolean {
