@@ -6,6 +6,7 @@ send the amount to Garmin Connect.
 ![Main screen](docs/two-way-sync.png)
 
 - [What it does](#what-it-does)
+- [Important: Garmin can break the sync](#important-garmin-can-break-the-sync)
 - [How to use it](#how-to-use-it)
 - [What you need](#what-you-need)
 - [Install without Garmin sync](#install-without-garmin-sync)
@@ -23,8 +24,26 @@ send the amount to Garmin Connect.
 - Optional sync with Garmin Connect, in both directions (water and goal).
 - Works without sync too. Then nothing leaves the watch.
 
-> **Garmin sync is not official.** It does not use a public Garmin API. It could stop
-> working at any time. Use it at your own risk. This project is not related to Garmin.
+> **Garmin sync is not official and could stop working at any time.**
+> Read [Important: Garmin can break the sync](#important-garmin-can-break-the-sync).
+
+## Important: Garmin can break the sync
+
+The Connect IQ SDK has no function to write water or the water goal to Garmin Connect.
+So this app uses **Garmin web services that are not part of the SDK**. Garmin does not
+document them for apps like this one, and does not promise that they will stay the same.
+
+**Garmin can change, limit or close these services at any time, without notice.** If that
+happens, the sync can behave differently or stop working completely, and an update of this
+app may not be able to fix it.
+
+| Part of the app | Depends on | If Garmin changes the web services |
+|---|---|---|
+| Counting water, undo, goal, reminders | Only the watch and the SDK | **Keeps working** |
+| Sending and reading water and goal | Web services outside the SDK | Can change or stop |
+| Garmin login (`update-login.cmd`) | Web services and the unofficial `garminconnect` Python library | Can change or stop |
+
+Use the sync at your own risk. This project is not made, approved or supported by Garmin.
 
 ## How to use it
 
@@ -226,6 +245,7 @@ out on all devices. Then run `update-login.cmd` again.
 | `The system cannot find the path specified` | Create the Python tools: step 4 of [Prepare the folders](#prepare-the-folders) |
 | `Login failed` | Check your email and password. **Do not keep trying:** Garmin can block repeated logins for some time |
 | `Wrong code` on the watch | Type the code again. If you lost it, run `update-login.cmd` again |
+| The sync stopped and a new login does not help | Garmin may have changed its web services. See [Important: Garmin can break the sync](#important-garmin-can-break-the-sync). The rest of the app still works |
 | `No connection` | Bring the phone close and check Bluetooth. The water is sent later |
 
 ## For developers
