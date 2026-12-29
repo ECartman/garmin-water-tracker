@@ -92,7 +92,7 @@ module Log {
         menu.addItem(new WatchUi.ToggleMenuItem("Save logs", { :enabled => "On", :disabled => "Off" }, :save, enabled(), null));
         var view = new WatchUi.MenuItem("View logs", countText(), :view, null);
         menu.addItem(view);
-        menu.addItem(new WatchUi.MenuItem("Clear logs", null, :clear, null));
+        menu.addItem(new WatchUi.MenuItem("Clear log view", null, :clear, null));
         WatchUi.pushView(menu, new LogsDelegate(parent, view), WatchUi.SLIDE_LEFT);
     }
 
@@ -123,7 +123,7 @@ class LogsDelegate extends WatchUi.Menu2InputDelegate {
             _view.setSubLabel(Log.countText());
             _parent.setSubLabel(item.isEnabled() ? "On" : "Off");
         } else if (item.getId() == :clear) {
-            WatchUi.pushView(new WatchUi.Confirmation("Clear all logs?"), new ClearLogsDelegate(_view), WatchUi.SLIDE_LEFT);
+            WatchUi.pushView(new WatchUi.Confirmation("Clear log view?"), new ClearLogsDelegate(_view), WatchUi.SLIDE_LEFT);
         } else if (Log.lines().size() > 0) {
             Log.openLines();
         }

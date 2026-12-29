@@ -3,9 +3,9 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 module About {
-    const VERSION = "0.5.5";
+    const VERSION = "0.5.6";
     // Both numbers are raised by tools/new_version.py.
-    const BUILD = 18;
+    const BUILD = 19;
 
     function text() as String {
         return "Version " + VERSION + " (build " + BUILD + ")";
