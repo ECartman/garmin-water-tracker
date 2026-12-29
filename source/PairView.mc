@@ -87,6 +87,7 @@ class PairView extends WatchUi.View {
         Tokens.save(new Login(plain));
         Application.Storage.setValue(Tokens.BOX_ID, box["id"] as String);
         // Amounts saved while the old login was refused are sent now.
+        getSyncer().forgetLogin();
         getSyncer().start();
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }

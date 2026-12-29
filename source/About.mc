@@ -3,9 +3,9 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 module About {
-    const VERSION = "0.5.1";
+    const VERSION = "0.5.2";
     // Both numbers are raised by tools/new_version.py.
-    const BUILD = 14;
+    const BUILD = 15;
 
     function text() as String {
         return "Version " + VERSION + " (build " + BUILD + ")";
@@ -33,6 +33,8 @@ class AboutView extends WatchUi.View {
         dc.drawText(middle, 182, Graphics.FONT_SMALL, WatchUi.loadResource(Rez.Strings.AppName) as String, centered);
         dc.setColor(0x7CCBFF, Graphics.COLOR_TRANSPARENT);
         dc.drawText(middle, 232, Graphics.FONT_XTINY, About.text(), centered);
+        dc.setColor(0x8899A8, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(middle, 392, Graphics.FONT_XTINY, Speed.text(), centered);
         dc.setColor(0xD5E6F5, Graphics.COLOR_TRANSPARENT);
         dc.drawText(middle, 296, Graphics.FONT_XTINY, "by", centered);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);

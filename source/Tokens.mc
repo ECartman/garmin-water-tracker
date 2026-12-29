@@ -69,13 +69,20 @@ module Tokens {
         Application.Storage.deleteValue(REJECTED);
     }
 
+    var _boxId as Object?;
+    var _boxRead as Boolean = false;
+
     function box() as Dictionary {
         return WatchUi.loadResource(Rez.JsonData.SyncBox) as Dictionary;
     }
 
     //! True when this build carries a login that has not been unlocked yet.
     function needsCode() as Boolean {
-        var id = box()["id"];
+        if (!_boxRead) {
+            _boxId = box()["id"];
+            _boxRead = true;
+        }
+        var id = _boxId;
         var opened = Application.Storage.getValue(BOX_ID);
         return id instanceof String && !(opened instanceof String && id.equals(opened));
     }

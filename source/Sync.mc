@@ -142,7 +142,10 @@ class Syncer {
             finish(SIGN_IN);
             return;
         }
-        _login = Tokens.load();
+        // Decrypting takes long enough to disturb the animation, so it is done once while the app is open.
+        if (_login == null) {
+            _login = Tokens.load();
+        }
         if (_login == null) {
             reject();
             return;
@@ -163,7 +166,13 @@ class Syncer {
         start();
     }
 
+    //! The stored login was replaced or removed.
+    function forgetLogin() as Void {
+        _login = null;
+    }
+
     function reset() as Void {
+        forgetLogin();
         _timer.stop();
         _settling = false;
         Application.Storage.deleteValue(PENDING);
@@ -173,6 +182,7 @@ class Syncer {
     }
 
     private function reject() as Void {
+        forgetLogin();
         Tokens.setRejected();
         promptDue = true;
         finish(SIGN_IN);
@@ -185,8 +195,7 @@ class Syncer {
 
     private function finish(result as State) as Void {
         state = result;
-        _login = null;
-        WatchUi.requestUpdate();
+        Screen.changed();
     }
 
     private function next() as Void {
@@ -228,7 +237,7 @@ class Syncer {
     // Reading the total first is what tells a lost reply apart from a lost request.
     private function readDay(day as Number) as Void {
         _readDay = day;
-        WatchUi.requestUpdate();
+        Screen.changed();
         Communications.makeWebRequest(Endpoints.API + "/usersummary-service/usersummary/hydration/allData/" + dateText(day), null, {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :headers => requestHeaders("Bearer " + (_login as Login).accessToken, Communications.REQUEST_CONTENT_TYPE_JSON),
@@ -303,7 +312,7 @@ class Syncer {
 
     private function sendGoal() as Void {
         _goalSending = WaterStore.baseGoal();
-        WatchUi.requestUpdate();
+        Screen.changed();
         Communications.makeWebRequest(Endpoints.API + "/goal-service/goal/user/effective/hydration/" + dateText(WaterStore.today()),
             { "goalType" => "HYDRATION", "goalValue" => _goalSending } as Dictionary<Object, Object>, {
             :method => Communications.HTTP_REQUEST_METHOD_PUT,
