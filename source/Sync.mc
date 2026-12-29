@@ -30,6 +30,9 @@ class Syncer {
     private const IN_FLIGHT = "inFlight";
     private const MAX_SENDS = 2;
     private const SETTLE_MS = 1000;
+    // Sending disturbs the animation, so it waits for calm water, but not longer than this.
+    private const CALM_CHECK_MS = 400;
+    private const MAX_WAITS = 10;
     // Garmin may still give the old values for a moment after a change.
     private const STALE_SECONDS = 60;
 
@@ -53,6 +56,7 @@ class Syncer {
     private var _sends as Number = 0;
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _settling as Boolean = false;
+    private var _waits as Number = 0;
 
     function initialize() {
         if (Tokens.paired() && Tokens.rejected()) {
@@ -125,10 +129,20 @@ class Syncer {
             return;
         }
         _timer.stop();
-        _timer.start(method(:start), SETTLE_MS, false);
+        _waits = 0;
+        _timer.start(method(:startWhenCalm), SETTLE_MS, false);
         _settling = true;
         if (state == IDLE) {
             state = WAITING;
+        }
+    }
+
+    function startWhenCalm() as Void {
+        if (Screen.moving && _waits < MAX_WAITS) {
+            _waits++;
+            _timer.start(method(:startWhenCalm), CALM_CHECK_MS, false);
+        } else {
+            start();
         }
     }
 
@@ -299,6 +313,8 @@ class Syncer {
         if (item != null && item[0] == day && !arrived(item, total)) {
             unsent += item[1];
         }
+        var wasTotal = WaterStore.total();
+        var wasGoal = WaterStore.goal();
         waterIgnored = !WaterStore.matchTotal(total + unsent);
 
         var goal = whole(data["goalInML"]);
@@ -306,7 +322,9 @@ class Syncer {
         var keepBase = goalUnsent() || now - _goalSentAt < STALE_SECONDS;
         goalIgnored = !WaterStore.matchGoal(base, goal, keepBase) && base != 0 && !keepBase;
         // The goal may be reached now, or not any more.
-        Reminders.schedule();
+        if (wasTotal != WaterStore.total() || wasGoal != WaterStore.goal()) {
+            Reminders.schedule();
+        }
         return total;
     }
 

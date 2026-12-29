@@ -3,16 +3,16 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 module About {
-    const VERSION = "0.5.2";
+    const VERSION = "0.5.3";
     // Both numbers are raised by tools/new_version.py.
-    const BUILD = 15;
+    const BUILD = 16;
 
     function text() as String {
         return "Version " + VERSION + " (build " + BUILD + ")";
     }
 
     function open() as Void {
-        WatchUi.pushView(new AboutView(), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+        WatchUi.pushView(new AboutView(), new AboutDelegate(), WatchUi.SLIDE_LEFT);
     }
 }
 

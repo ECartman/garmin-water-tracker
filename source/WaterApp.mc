@@ -25,7 +25,9 @@ class WaterApp extends Application.AppBase {
         Notifications.registerForNotificationMessages(method(:onNotification));
         Reminders.schedule();
         getSyncer().start();
-        return [new WaterView(), new WaterDelegate()];
+        var view = new WaterView();
+        mainView = view;
+        return [view, new WaterDelegate()];
     }
 
     (:typecheck([disableBackgroundCheck, disableGlanceCheck]))

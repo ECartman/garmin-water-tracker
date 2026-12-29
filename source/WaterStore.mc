@@ -61,6 +61,10 @@ module WaterStore {
     }
 
     function setAmountToday(key as String, amount as Number) as Void {
+        // Saving is slow on the watch.
+        if (amount == amountToday(key)) {
+            return;
+        }
         Application.Storage.setValue(key, [today(), amount] as Array<Application.Storage.ValueType>);
     }
 
@@ -112,7 +116,7 @@ module WaterStore {
         if (base < MIN_GOAL || base > MAX_GOAL) {
             return false;
         }
-        if (!keepBase) {
+        if (!keepBase && base != baseGoal()) {
             Application.Storage.setValue(GOAL, base);
         }
         setAmountToday(GOAL_RAISE, forToday > base && forToday <= 2 * MAX_GOAL ? forToday - base : 0);

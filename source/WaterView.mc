@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Attention;
 import Toybox.Background;
 import Toybox.Graphics;
@@ -11,6 +12,8 @@ import Toybox.WatchUi;
 //! The values on the main screen are read again only after a change, not for every frame.
 module Screen {
     var stale as Boolean = true;
+    // The water is moving, so slow work should wait.
+    var moving as Boolean = false;
 
     function changed() as Void {
         stale = true;
@@ -23,6 +26,8 @@ module Speed {
     var frames as Number = 0;
     var total as Number = 0;
     var slowest as Number = 0;
+    // Milliseconds after the start of the animation.
+    var slowestAt as Number = 0;
 
     function reset() as Void {
         frames = 0;
@@ -35,11 +40,12 @@ module Speed {
         total += milliseconds;
         if (milliseconds > slowest) {
             slowest = milliseconds;
+            slowestAt = total;
         }
     }
 
     function text() as String {
-        return total == 0 ? "" : (frames * 1000.0 / total).format("%d") + " fps, max " + slowest + " ms";
+        return total == 0 ? "" : (frames * 1000.0 / total).format("%d") + " fps, max " + slowest + " at " + (slowestAt / 1000.0).format("%.1f") + "s";
     }
 }
 
@@ -236,6 +242,7 @@ class WaterLevel extends WatchUi.Drawable {
             }
         }
         _lastFrame = now;
+        Screen.moving = !settled();
 
         var full = level >= 1.0;
         var size = dc.getWidth();
@@ -278,6 +285,10 @@ class WaterLevel extends WatchUi.Drawable {
         return (picture instanceof Graphics.ResourceReference ? picture.get() : picture) as Graphics.BitmapType;
     }
 
+    function unpackAgain() as Void {
+        unpack(FRAMES[0]);
+    }
+
     private function surfacePicture(index as Number) as Graphics.BitmapType {
         if (_pictures.size() == 0) {
             loadNext();
@@ -314,6 +325,29 @@ class WaterLevel extends WatchUi.Drawable {
         dc.fillPolygon(stream(rows, -0.55, 0.5));
         dc.setFill(Graphics.createColor(220, 235, 250, 255));
         dc.fillPolygon(stream(rows, -0.45, -0.15));
+    }
+
+    //! Draws one part as it looks in the middle of a pour, for the speed test.
+    function drawPart(dc as Graphics.Dc, part as Number) as Void {
+        var wasLevel = level;
+        var wasEnergy = _energy;
+        level = 0.6;
+        _energy = 0.8;
+        if (part == 0) {
+            drawBody(dc, 454, 180.0, false);
+        } else if (part == 1) {
+            dc.drawBitmap(0, 180 - SURFACE_ROWS, surfacePicture(0));
+        } else if (part == 2) {
+            drawStream(dc, 180.0, 0.0, 1.0);
+        } else if (part == 3) {
+            drawFoam(dc, 156.0);
+        } else if (part == 4) {
+            drawBubbles(dc, 454, 180.0);
+        } else {
+            drawRipples(dc, 180.0);
+        }
+        level = wasLevel;
+        _energy = wasEnergy;
     }
 
     // Rings that spread over the surface; seen from the side they are flat ovals.
@@ -371,6 +405,9 @@ class WaterLevel extends WatchUi.Drawable {
     }
 }
 
+//! Lets the speed test use the pictures that are already unpacked.
+var mainView as WaterView?;
+
 class WaterView extends WatchUi.View {
     private const CENTERED = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
     private const SOFT = 0xD5E6F5;
@@ -379,6 +416,12 @@ class WaterView extends WatchUi.View {
     private var _water as WaterLevel = new WaterLevel();
     private var _buttons as Graphics.BufferedBitmap?;
     private var _buttonsUndo as Boolean = false;
+    // Status, goal and countdown lines, painted with their shadow.
+    private const LABEL_Y = [48, 186, 409] as Array<Number>;
+    private const LABEL_WIDTH = 240;
+    private const LABEL_HEIGHT = 44;
+    private var _labels as Array<Graphics.BufferedBitmap?> = [null, null, null] as Array<Graphics.BufferedBitmap?>;
+    private var _labelKeys as Array<String> = ["", "", ""] as Array<String>;
     // What the screen shows, read from storage by readValues.
     private var _readAt as Number = 0;
     private var _total as Number = 0;
@@ -422,9 +465,51 @@ class WaterView extends WatchUi.View {
         Screen.changed();
     }
 
+    //! Runs one part of the speed test. Returns null after the last one.
+    function measure(dc as Graphics.Dc, part as Number) as String? {
+        var names = ["body", "waves", "stream", "foam", "bubbles", "rings", "buttons", "number", "labels", "air", "read", "save", "unpack", "login"] as Array<String>;
+        if (part >= names.size()) {
+            return null;
+        }
+        dc.setAntiAlias(true);
+        var times = part < 10 ? 5 : 1;
+        var started = System.getTimer();
+        for (var i = 0; i < times; i++) {
+            if (part < 6) {
+                _water.drawPart(dc, part);
+            } else if (part == 6) {
+                if (_buttons != null) {
+                    dc.drawBitmap(Layout.BUTTONS_X, Layout.BUTTONS_Y, _buttons);
+                }
+            } else if (part == 7) {
+                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+                dc.drawText(Layout.CENTER, 118, Graphics.FONT_NUMBER_MEDIUM, "1750", CENTERED);
+            } else if (part == 8) {
+                drawLabel(dc, 0, "Synced", SOFT);
+                drawLabel(dc, 1, "of 2800 ml", SOFT);
+                drawLabel(dc, 2, "60 min", SOFT);
+            } else if (part == 9) {
+                dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
+                dc.fillRectangle(0, 0, 454, 180);
+            } else if (part == 10) {
+                Screen.stale = true;
+                readValues();
+            } else if (part == 11) {
+                Application.Storage.setValue("speedTest", started);
+            } else if (part == 12) {
+                _water.unpackAgain();
+            } else {
+                Tokens.load();
+            }
+        }
+        var time = (System.getTimer() - started) / times;
+        Application.Storage.deleteValue("speedTest");
+        return names[part] + " " + time;
+    }
+
     private function readValues() as Void {
         var now = System.getTimer();
-        if (!Screen.stale && now - _readAt < 1000) {
+        if (!Screen.stale && (Screen.moving || now - _readAt < 1000)) {
             return;
         }
         Screen.stale = false;
@@ -444,16 +529,16 @@ class WaterView extends WatchUi.View {
         _water.moveTo(total >= goal ? 1.0 : total.toFloat() / goal);
         _water.draw(dc);
 
-        drawLabel(dc, 48, _status, _statusColor);
+        drawLabel(dc, 0, _status, _statusColor);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(Layout.CENTER, 118, Graphics.FONT_NUMBER_MEDIUM, total.toString(), CENTERED);
-        drawLabel(dc, 186, total >= goal ? "Goal reached!" : "of " + goal + " ml", Graphics.COLOR_WHITE);
+        drawLabel(dc, 1, total >= goal ? "Goal reached!" : "of " + goal + " ml", Graphics.COLOR_WHITE);
 
         if (_buttons == null || _buttonsUndo != _canUndo) {
             paintButtons();
         }
         dc.drawBitmap(Layout.BUTTONS_X, Layout.BUTTONS_Y, _buttons as Graphics.BufferedBitmap);
-        drawLabel(dc, 409, _next, Graphics.COLOR_WHITE);
+        drawLabel(dc, 2, _next, Graphics.COLOR_WHITE);
         if (getSyncer().promptDue && !Tokens.needsCode()) {
             // A new screen cannot be opened while this one is being drawn.
             _promptTimer.start(method(:openPrompt), 50, false);
@@ -542,12 +627,31 @@ class WaterView extends WatchUi.View {
         _statusColor = color;
     }
 
+    // Text is slow to draw, so each line is painted again only when it changes.
+    private function drawLabel(dc as Graphics.Dc, slot as Number, text as String, color as Number) as Void {
+        var key = text + color;
+        if (!key.equals(_labelKeys[slot])) {
+            if (_labels[slot] == null) {
+                _labels[slot] = Graphics.createBufferedBitmap({ :width => LABEL_WIDTH, :height => LABEL_HEIGHT, :alphaBlending => Graphics.ALPHA_BLENDING_FULL }).get() as Graphics.BufferedBitmap;
+            }
+            paintLabel((_labels[slot] as Graphics.BufferedBitmap).getDc(), text, color);
+            _labelKeys[slot] = key;
+        }
+        dc.drawBitmap(Layout.CENTER - LABEL_WIDTH / 2, LABEL_Y[slot] - LABEL_HEIGHT / 2, _labels[slot] as Graphics.BufferedBitmap);
+    }
+
     // A dark shadow keeps small text readable on the moving water.
-    private function drawLabel(dc as Graphics.Dc, y as Number, text as String, color as Number) as Void {
+    private function paintLabel(dc as Graphics.Dc, text as String, color as Number) as Void {
+        var x = LABEL_WIDTH / 2;
+        var y = LABEL_HEIGHT / 2;
+        dc.setAntiAlias(true);
+        dc.setColor(Graphics.COLOR_TRANSPARENT, Graphics.COLOR_TRANSPARENT);
+        dc.clear();
         dc.setColor(0x041C30, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(Layout.CENTER + 2, y + 2, Graphics.FONT_XTINY, text, CENTERED);
+        dc.drawText(x + 2, y + 2, Graphics.FONT_XTINY, text, CENTERED);
+        dc.drawText(x - 1, y - 1, Graphics.FONT_XTINY, text, CENTERED);
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(Layout.CENTER, y, Graphics.FONT_XTINY, text, CENTERED);
+        dc.drawText(x, y, Graphics.FONT_XTINY, text, CENTERED);
     }
 
     private function drawBell(dc as Graphics.Dc) as Void {
