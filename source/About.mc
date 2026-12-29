@@ -3,9 +3,9 @@ import Toybox.Lang;
 import Toybox.WatchUi;
 
 module About {
-    const VERSION = "0.5";
-    // Add 1 for every version that is copied to a watch.
-    const BUILD = 1;
+    const VERSION = "0.5.1";
+    // Both numbers are raised by tools/new_version.py.
+    const BUILD = 14;
 
     function text() as String {
         return "Version " + VERSION + " (build " + BUILD + ")";
@@ -34,7 +34,7 @@ class AboutView extends WatchUi.View {
         dc.setColor(0x7CCBFF, Graphics.COLOR_TRANSPARENT);
         dc.drawText(middle, 232, Graphics.FONT_XTINY, About.text(), centered);
         dc.setColor(0xD5E6F5, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(middle, 296, Graphics.FONT_XTINY, "Made by", centered);
+        dc.drawText(middle, 296, Graphics.FONT_XTINY, "by", centered);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         dc.drawText(middle, 336, Graphics.FONT_TINY, "Eduardo Vindas", centered);
     }
